@@ -1,0 +1,171 @@
+<!doctype html>
+<html lang="vi"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>MCC-AC-01 – Quy trình sản xuất tủ điện</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#dfe6ea;--ink:#12263f;--mut:#566a7e;--pan:rgba(246,248,249,.92);--line:#b5c2cc;--acc:#f2b705;--sel:#2f6fed;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#1c2731;--ink:#e6edf3;--mut:#9fb0c0;--pan:rgba(38,51,63,.93);--line:#3a4b5a}}
+:root[data-theme="dark"]{--bg:#1c2731;--ink:#e6edf3;--mut:#9fb0c0;--pan:rgba(38,51,63,.93);--line:#3a4b5a}
+html,body{height:100%;margin:0}
+body{font:14px/1.45 "Be Vietnam Pro",system-ui,sans-serif;background:var(--bg);color:var(--ink);overflow:hidden}
+canvas{display:block;position:absolute;inset:0}
+.pan{position:absolute;background:var(--pan);border:1px solid var(--line);border-radius:6px;backdrop-filter:blur(6px)}
+#ttl{left:12px;top:calc(12px + env(safe-area-inset-top,0px));padding:8px 12px}
+#ttl b{font-size:16px}#ttl span{display:block;color:var(--mut);font-size:12px}
+#info{right:12px;top:calc(12px + env(safe-area-inset-top,0px));width:290px;max-height:55%;overflow:auto;padding:12px}
+#info h3{margin:0 0 2px;font-size:15px}
+#info .ty{color:var(--mut);font-size:12px;margin-bottom:8px}
+#info dl{margin:0;display:grid;grid-template-columns:auto 1fr;gap:4px 10px;font-size:13px}
+#info dt{color:var(--mut)}#info dd{margin:0}
+#bar{left:12px;right:12px;bottom:calc(12px + env(safe-area-inset-bottom,0px));padding:10px 12px}
+#cap{margin-bottom:8px}#cap b{font-size:15px}#cap p{margin:2px 0 0;color:var(--mut);max-width:70ch}
+#ctl{display:flex;gap:6px;align-items:stretch;flex-wrap:wrap}
+button,select{font:inherit;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:4px;padding:6px 10px;cursor:pointer}
+button:focus-visible,select:focus-visible{outline:2px solid var(--sel);outline-offset:1px}
+#play{min-width:84px;background:var(--acc);border-color:var(--acc);color:#12263f;font-weight:700}
+#steps{display:flex;gap:4px;flex:1;min-width:260px}
+.st{flex:1;padding:6px 4px;font-size:12px;text-align:center;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;background-repeat:no-repeat;background-image:linear-gradient(var(--acc),var(--acc));background-size:var(--p,0%) 3px;background-position:0 100%}
+.st.on{border-color:var(--ink);font-weight:600}
+@media (max-width:720px){#info{top:auto;bottom:210px;left:12px;right:12px;width:auto;max-height:26%}#ttl span{display:none}.st{font-size:11px}}
+@media (prefers-reduced-motion:reduce){*{scroll-behavior:auto}}
+</style></head><body>
+<div id="ttl" class="pan"><b>MCC-AC-01</b><span>Quy trình sản xuất tủ MCC 3P4W 380/220V 50Hz</span></div>
+<div id="info" class="pan"><h3>Chọn một chi tiết</h3><div class="ty">Nhấp vào bất kỳ phần tử nào trên mô hình để xem tên, loại IFC, kích thước và thông số.</div></div>
+<div id="bar" class="pan"><div id="cap"></div>
+<div id="ctl"><button id="play">Phát</button><div id="steps"></div>
+<select id="spd" aria-label="Tốc độ"><option value=".5">0,5×</option><option value="1" selected>1×</option><option value="2">2×</option></select></div></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.128.0/examples/js/controls/OrbitControls.js"></script>
+<script>
+const S=[
+{n:"Cắt, đột, gấp tôn",d:"Tôn thép 2 mm được cắt laser CNC, đột lỗ rồi gấp thành tấm hậu, hông, đáy, nóc và vách ngăn A|B.",c:[2.2,1.7,3.8],t:[0,1,0]},
+{n:"Hàn, lắp khung",d:"Đế, mái hiên, cửa gió và bản lề được hàn hoặc bắt vít vào thân tủ.",c:[2.8,2.3,3.4],t:[0,1,0]},
+{n:"Sơn tĩnh điện",d:"Vỏ tủ được tẩy dầu, phun bột sơn rồi sấy. Màu chuyển từ thép mộc sang xám sơn.",c:[-2.4,1.8,3.6],t:[0,1,0]},
+{n:"Lắp ngăn động lực A",d:"Bắt tấm lắp thiết bị, thanh cái L1–L2–L3, N, PE, 2 MCCB tổng và 12 MCCB nhánh.",c:[-1,1.5,1.9],t:[-.4,1.1,-.2]},
+{n:"Lắp ngăn điều khiển B",d:"Lắp máng 65×65, bộ DDC, switch, relay, contactor, ổ cắm, domino và nguồn 24V.",c:[1.7,1.4,1.9],t:[.35,1,-.2]},
+{n:"Thiết bị cửa trong",d:"Gắn HMI, selector AUTO-OFF-MAN, đèn báo và rơ-le điện áp lên các cửa trong.",c:[1,1.4,2.3],t:[.2,1,0]},
+{n:"Lắp, đóng cửa ngoài",d:"Cửa ngoài, kính quan sát, tay nắm, biển tên được lắp rồi đóng lại.",c:[0,1.4,4.2],t:[0,1,0]},
+{n:"Kiểm tra, xuất xưởng",d:"Thử cách điện, chức năng và đèn báo. Đèn trên nóc sáng khi tủ sẵn sàng bàn giao.",c:[2.4,1.7,3.8],t:[0,1,0]}];
+const N=S.length,k=.001,V3=(x,y,z)=>new THREE.Vector3(x,y,z),Z0=V3(0,0,0);
+const R=new THREE.WebGLRenderer({antialias:true});R.setPixelRatio(Math.min(devicePixelRatio,2));document.body.prepend(R.domElement);
+const sc=new THREE.Scene();sc.background=new THREE.Color(getComputedStyle(document.documentElement).getPropertyValue("--bg").trim()||"#dfe6ea");
+const cam=new THREE.PerspectiveCamera(40,1,.05,50);cam.position.set(...S[0].c);
+const ct=new THREE.OrbitControls(cam,R.domElement);ct.target.set(...S[0].t);ct.enableDamping=true;ct.maxPolarAngle=Math.PI*.52;
+sc.add(new THREE.HemisphereLight(0xffffff,0x8899aa,.95));
+const dl=new THREE.DirectionalLight(0xffffff,.9);dl.position.set(2,4,3);sc.add(dl);
+const dl2=new THREE.DirectionalLight(0xffffff,.35);dl2.position.set(-3,2,2);sc.add(dl2);
+const gr=new THREE.GridHelper(8,32,0x8a9aa8,0x9fb0be);gr.material.transparent=true;gr.material.opacity=.35;sc.add(gr);
+const root=new THREE.Group();sc.add(root);
+const parts=[],RAW=new THREE.Color(0x8a939c);
+function H(hx,hy){const g=new THREE.Group();g.position.set((hx-750)*k,0,-hy*k);root.add(g);return g}
+function P(name,ty,step,b,col,sp,o={}){
+ const [x,y,z,dx,dy,dz]=b,g=o.g||root,gp=o.g?o.g.position:Z0;
+ const geo=o.s=="c"?new THREE.CylinderGeometry(dx*k/2,dx*k/2,dy*k,20).rotateX(Math.PI/2):o.s=="v"?new THREE.CylinderGeometry(dx*k/2,dx*k/2,dz*k,24):new THREE.BoxGeometry(dx*k,dz*k,dy*k);
+ const m=new THREE.Mesh(geo,new THREE.MeshStandardMaterial({color:col,metalness:.25,roughness:.55,transparent:true}));
+ m.position.set((x+dx/2-750)*k-gp.x,(z+dz/2)*k,-(y+dy/2)*k-gp.z);g.add(m);
+ if(!o.s&&Math.min(dx,dy,dz)>=3){const l=new THREE.LineSegments(new THREE.EdgesGeometry(geo),new THREE.LineBasicMaterial({color:0x10202f,transparent:true}));m.add(l);m.userData.ln=l}
+ Object.assign(m.userData,{name,ty,step,sp,dim:`${dx} × ${dy} × ${dz} mm`,pos:`x ${x}, y ${y}, z ${z} mm`,base:m.position.clone(),from:o.f||V3(0,0,.7),col:new THREE.Color(col),paint:o.p,a:o.a??1,glow:o.glow});
+ parts.push(m);return m}
+const SH="Vật liệu: tôn thép 2 mm|Hoàn thiện: sơn tĩnh điện",GREY=0xcfd4d6,DK=0x6b7279,BLK=0x16171a,CU=0xb8732f,PL=0xd98e1f;
+const IP="IfcProtectiveDevice · CIRCUITBREAKER",ISW="IfcSwitchingDevice",IL="IfcLamp · LED";
+// Bước 0: tấm vỏ
+P("Khung đế (plinth)","IfcBuildingElementProxy",0,[0,0,0,1500,600,200],BLK,"Cao: 200 mm|"+SH,{p:1,f:V3(0,-.6,0)});
+P("Tấm hậu","IfcBuildingElementProxy",0,[0,597,200,1500,3,1730],GREY,SH,{p:1,f:V3(0,0,-.9)});
+P("Hông trái","IfcBuildingElementProxy",0,[0,0,200,3,600,1730],GREY,SH,{p:1,f:V3(-.9,0,0)});
+P("Hông phải","IfcBuildingElementProxy",0,[1497,0,200,3,600,1730],GREY,SH,{p:1,f:V3(.9,0,0)});
+P("Tấm đáy","IfcBuildingElementProxy",0,[0,0,200,1500,600,3],GREY,SH,{p:1,f:V3(0,-.5,0)});
+P("Tấm nóc","IfcBuildingElementProxy",0,[0,0,1927,1500,600,3],GREY,SH,{p:1,f:V3(0,.9,0)});
+P("Vách ngăn A|B","IfcBuildingElementProxy",0,[698.5,0,200,3,600,1730],GREY,"Ngăn A: 700 mm|Ngăn B: 800 mm|"+SH,{p:1,f:V3(0,0,.9)});
+// Bước 1
+P("Mái hiên","IfcPlate · SHEET",1,[-45,-20,1930,1590,640,70],DK,SH,{p:1,f:V3(0,.8,0)});
+for(const[s,x]of[["trái",-10],["phải",1500]])for(const[l,z]of[["trên",1700],["dưới",300]])P(`Cửa gió hông ${s} (${l})`,"IfcBuildingElementProxy",1,[x,175,z,10,250,150],DK,"Chức năng: thông gió|"+SH,{p:1,f:V3(x<0?-.4:.4,0,0)});
+[1700,1143,777,320].forEach((z,i)=>[["trái",-6],["phải",1492]].forEach(([s,x])=>P(`Bản lề ${s} ${i+1}`,"IfcBuildingElementProxy",1,[x,-6,z,14,6,60],DK,"Vật liệu: thép mạ",{f:V3(0,0,.4)})));
+// Bước 3: ngăn A
+P("Tấm lắp thiết bị A","IfcPlate · SHEET",3,[20,300,220,660,3,1650],PL,"Vật liệu: tôn mạ kẽm|Vị trí: ngăn A",{f:V3(0,0,.7)});
+["L1","L2","L3"].forEach((n,i)=>P("Thanh cái "+n,"IfcCableSegment · BUSBARSEGMENT",3,[300+35*i,270,520,28,30,900],CU,"Pha: "+n+"|Tiết diện: 28×30 mm (ước lượng)",{f:V3(0,.6,0)}));
+P("Thanh cái N","IfcCableSegment · BUSBARSEGMENT",3,[120,265,1590,460,30,12],0x4f7fd6,"Trung tính (N)",{f:V3(0,.6,0)});
+P("Thanh cái PE (E)","IfcCableSegment · BUSBARSEGMENT",3,[120,265,1650,460,30,12],0xc5c92a,"Nối đất (E)",{f:V3(0,.6,0)});
+[["1",90],["2",450]].forEach(([n,x])=>P("MCCB tổng "+n+" 200A (MX)","IfcProtectiveDevice · CIRCUITBREAKER",3,[x,180,1370,160,120,130],BLK,"Dòng định mức: 200 A|Cuộn cắt từ xa: MX|Số cực: 3P",{f:V3(0,0,.7)}));
+[["T",155],["P",440]].forEach(([c,x])=>{for(let i=0;i<6;i++)P(`MCCB nhánh ${c}${i+1}`,IP,3,[x,200,1290-72*(i+1)+8,80,100,64],0x25262b,"Dòng định mức: theo sơ đồ nguyên lý|Số cực: 3P",{f:V3(0,0,.7)})});
+[["trái",245],["phải",405]].forEach(([s,x])=>P("Domino ngăn A "+s,"IfcJunctionBox · POWER",3,[x,265,410,30,35,440],0x7c8791,"20 điểm đấu",{f:V3(0,0,.7)}));
+// Bước 4: ngăn B
+P("Tấm lắp thiết bị B","IfcPlate · SHEET",4,[710,430,220,780,3,1630],PL,"Vật liệu: tôn mạ kẽm|Vị trí: ngăn B",{f:V3(0,0,.7)});
+[1805,1540,1280,1074,882,685,503].forEach((z,i)=>P("Máng cáp 65×65 ngang "+(i+1),"IfcCableCarrierSegment · TRUNKING",4,[765,365,z-32,690,65,65],0xb9bec2,"Kích thước máng: 65×65",{f:V3(0,0,.7)}));
+[["trái",715],["phải",1420]].forEach(([s,x])=>P("Máng cáp 65×65 đứng "+s,"IfcCableCarrierSegment · TRUNKING",4,[x,365,480,65,65,1300],0xb9bec2,"Kích thước máng: 65×65",{f:V3(0,0,.7)}));
+P("Bộ điều khiển DDC","IfcController · PROGRAMMABLE",4,[830,350,1625,470,80,125],0x2c3640,"Giao tiếp: RS232/485",{f:V3(0,0,.7)});
+P("Module CMMB1020","IfcCommunicationsAppliance",4,[830,360,1380,60,70,90],0x37424d,"Module mở rộng",{f:V3(0,0,.7)});
+P("Module CMMB106","IfcCommunicationsAppliance",4,[905,360,1380,60,70,90],0x37424d,"Module mở rộng",{f:V3(0,0,.7)});
+P("Switch 8 cổng","IfcCommunicationsAppliance · NETWORKAPPLIANCE",4,[1010,375,1395,110,55,50],0x20242b,"Ethernet 8 cổng",{f:V3(0,0,.7)});
+for(let i=0;i<9;i++)P("Relay trung gian K"+(i+1),ISW+" · RELAY",4,[830+60*i,370,1180,45,60,75],0x1f3b73,"Chức năng: relay trung gian",{f:V3(0,0,.7)});
+P("Contactor KM1","IfcSwitchingDevice · CONTACTOR",4,[1330,350,950,55,80,100],0x4a4f55,"Chức năng: đóng cắt tải",{f:V3(0,0,.7)});
+P("Ổ cắm 2 chấu","IfcOutlet · POWEROUTLET",4,[1135,395,740,60,35,70],0xf0f0f0,"Loại: 2 chấu",{f:V3(0,0,.7)});
+P("Ổ cắm 3 chấu","IfcOutlet · POWEROUTLET",4,[1330,395,740,60,35,70],0xf0f0f0,"Loại: 3 chấu",{f:V3(0,0,.7)});
+P("Domino X2 (48 điểm)","IfcJunctionBox · POWER",4,[780,385,545,624,45,43],0x7c8791,"48 điểm đấu",{f:V3(0,0,.7)});
+P("Domino X3 (12 điểm)","IfcJunctionBox · POWER",4,[780,385,380,155,45,43],0x7c8791,"12 điểm đấu",{f:V3(0,0,.7)});
+P("Nguồn 24V DC","IfcTransformer · VOLTAGE",4,[1280,330,270,120,100,130],0x3b434b,"Ngõ ra: 24 V DC",{f:V3(0,0,.7)});
+// Bước 5: cửa trong
+const gIL=H(8,150),gIR=H(1492,150),oz={f:Z0};
+P("Tấm cửa trong A (trên)","IfcPlate · SHEET",5,[8,150,825,684,2.5,1035],GREY,SH,{g:gIL,...oz});
+P("Tấm cửa trong A (dưới)","IfcPlate · SHEET",5,[8,150,215,684,2.5,605],GREY,SH,{g:gIL,...oz});
+P("Rơ-le điện áp thấp/cao","IfcProtectiveDevice · VOLTAGE_RELAY",5,[285,110,1395,100,40,100],0x2b3d50,"Dải U<: 78–98 %|Dải U>: 102–122 %|Trễ ngắt: 0,1–10 s",{g:gIL,...oz});
+P("Tấm cửa trong B","IfcPlate · SHEET",5,[712,150,215,780,2.5,1635],GREY,SH,{g:gIR,...oz});
+P("Màn hình HMI","IfcAudioVisualAppliance · DISPLAY",5,[965,130,1400,259,20,219],0x1d3b78,"Loại: màn hình cảm ứng",{g:gIR,...oz});
+const nm=["ID-KHO-01","ODU-KHO-01","ID-KHO-02","ODU-KHO-02","ID-KHO-03","ODU-KHO-03","ID-KHO-04","ODU-KHO-04","ID-KHO-02-HEATER","ID-KHO-04-HEATER"];
+[1138,1038,928,836].forEach((z,r)=>[0,1,2,3].forEach(c=>{const n=nm[r*4+c]||"SPARE",x=958+100*c;
+ P("Selector "+n,ISW+" · SELECTORSWITCH",5,[x+4,128,z,36,22,36],0x15161a,"Vị trí: AUTO-OFF-MAN|Nhãn: "+n+(n=="SPARE"?"|Dự phòng":"|Tên theo chữ trên bản vẽ"),{g:gIR,s:"c",...oz});
+ P("Đèn báo "+n,IL,5,[x+56,128,z+6,24,12,24],n.includes("ODU")?0xf2b705:0x1fb34a,"Nhãn: "+n,{g:gIR,s:"c",glow:1,...oz});}));
+["HEATER","CONTROL","A.C.K","RESET","TRIP"].forEach((n,i)=>P("Nút/đèn "+n,i>1&&i<4?ISW+" · MOMENTARYSWITCH":IL,5,[960+60*i,126,755,30,14,30],[0xf2b705,0x1fb34a,0xeeeeee,0xeeeeee,0xe03030][i],"Nhãn: "+n,{g:gIR,s:"c",glow:i!=2&&i!=3?1:0,...oz}));
+// Bước 6: cửa ngoài
+const gOL=H(3,0),gOR=H(1497,0);
+const D=(g,n,b,w)=>P(n,"IfcDoor · DOOR",6,b,GREY,"Độ dày: 2,5–3 mm|"+SH,{g,p:1,...oz});
+D(gOL,"Cửa ngoài A – dải trái",[3,-3,205,187,3,1720]);D(gOL,"Cửa ngoài A – dải phải",[510,-3,205,187,3,1720]);D(gOL,"Cửa ngoài A – trên cửa sổ",[190,-3,1768,320,3,157]);D(gOL,"Cửa ngoài A – dưới cửa sổ",[190,-3,205,320,3,1203]);
+D(gOR,"Cửa ngoài B – dải trái",[703,-3,205,170,3,1720]);D(gOR,"Cửa ngoài B – dải phải",[1327,-3,205,170,3,1720]);D(gOR,"Cửa ngoài B – trên cửa sổ",[873,-3,1745,454,3,180]);D(gOR,"Cửa ngoài B – dưới cửa sổ",[873,-3,205,454,3,458]);
+P("Kính quan sát A","IfcPlate · SHEET",6,[190,-6,1408,320,2,360],0x8cc8e8,"Cho thấy rơ-le điện áp bên trong",{g:gOL,a:.3,...oz});
+P("Tay nắm cửa A","IfcBuildingElementProxy",6,[600,-26,1010,22,23,140],BLK,"Loại: tay nắm xoay",{g:gOL,...oz});
+P("Tay nắm cửa B","IfcBuildingElementProxy",6,[780,-26,1010,22,23,140],BLK,"Loại: tay nắm xoay",{g:gOR,...oz});
+P("Biển cửa A","IfcBuildingElementProxy",6,[275,-5,1860,150,2,25],0xffffff,"Nội dung: MCC-AC-01",{g:gOL,...oz});
+P("Biển cửa B","IfcBuildingElementProxy",6,[1000,-5,1860,150,2,25],0xffffff,"Nội dung: MCC-HVAC-01",{g:gOR,...oz});
+P("Nhãn nguy hiểm A","IfcBuildingElementProxy",6,[565,-5,1140,40,2,40],0xe6bf1a,"DANGER LIVE BUS BARS",{g:gOL,...oz});
+P("Nhãn nguy hiểm B","IfcBuildingElementProxy",6,[730,-5,1140,40,2,40],0xe6bf1a,"DANGER LIVE BUS BARS",{g:gOR,...oz});
+P("Biển tên tủ","IfcBuildingElementProxy",6,[600,-23,1960,300,3,60],0xffffff,"MCC-AC-01 (3P4W 380/220V, 50Hz)",{f:V3(0,0,.5)});
+// Bước 7
+P("Giá đỡ đèn báo","IfcBuildingElementProxy",7,[1545,280,1960,35,40,15],DK,"Vật liệu: thép",{f:V3(.3,0,0)});
+P("Đèn báo trên nóc","IfcAlarm · LIGHT",7,[1527,262,1975,76,76,165],0xd92b2b,"Lắp bên phải mái hiên|Nháy khi thử chức năng",{s:"v",f:V3(0,.6,0),glow:1});
+// phân bước
+const cnt={},ix={};parts.forEach(m=>{const s=m.userData.step;ix[s]=(ix[s]||0);m.userData.idx=ix[s]++});parts.forEach(m=>m.userData.cnt=ix[m.userData.step]);
+const cl=x=>Math.max(0,Math.min(1,x)),ez=x=>x*x*(3-2*x);
+let T=0,play=false,sel=null,spd=1,tw=null,lastS=-1,tm=0;
+function upd(){
+ for(const m of parts){const u=m.userData,p=cl((T-u.step-u.idx/u.cnt*.45)/.5),e=1-Math.pow(1-p,3);
+  m.visible=p>0;m.position.copy(u.base).addScaledVector(u.from,1-e);m.material.opacity=u.a*e;
+  if(u.ln)u.ln.material.opacity=.3*e;
+  if(u.paint){const q=ez(cl(T-2));m.material.color.copy(RAW).lerp(u.col,q);m.material.metalness=.7-.45*q;m.material.roughness=.35+.2*q}
+  const gl=u.glow?(T>7?.35+.35*Math.sin(tm*5+u.idx):.15):0;m.material.emissive.set(m===sel?0x2f6fed:u.glow?u.col:0x000000);m.material.emissiveIntensity=m===sel?.7:gl}
+ const ci=ez(cl((T-6)/.35)),co=ez(cl((T-6.45)/.5));
+ gIL.rotation.y=-1.22*(1-ci);gIR.rotation.y=1.22*(1-ci);gOL.rotation.y=-1.83*(1-co);gOR.rotation.y=1.83*(1-co)}
+function show(m){const i=document.getElementById("info");
+ if(!m){i.innerHTML='<h3>Chọn một chi tiết</h3><div class="ty">Nhấp vào bất kỳ phần tử nào trên mô hình để xem thông tin.</div>';return}
+ const u=m.userData,rows=[["Loại IFC",u.ty],["Công đoạn",`${u.step+1}. ${S[u.step].n}`],["Kích thước",u.dim],["Vị trí",u.pos]].concat(u.sp.split("|").map(s=>{const a=s.split(": ");return a.length>1?[a[0],a.slice(1).join(": ")]:["Ghi chú",s]}));
+ i.innerHTML=`<h3>${u.name}</h3><div class="ty">Phần tử ${parts.indexOf(m)+1}/${parts.length}</div><dl>${rows.map(r=>`<dt>${r[0]}</dt><dd>${r[1]}</dd>`).join("")}</dl>`}
+const stEl=document.getElementById("steps"),cap=document.getElementById("cap"),pb=document.getElementById("play");
+S.forEach((s,i)=>{const b=document.createElement("button");b.className="st";b.textContent=`${i+1}. ${s.n}`;b.title=s.n;b.onclick=()=>{T=i;go(i);if(!play)upd()};stEl.appendChild(b)});
+function go(i){tw={c:V3(...S[i].c),t:V3(...S[i].t)}}
+function ui(){const s=Math.min(N-1,Math.floor(T));
+ [...stEl.children].forEach((b,i)=>{b.classList.toggle("on",i==s);b.style.setProperty("--p",cl(T-i)*100+"%")});
+ if(s!=lastS){lastS=s;cap.innerHTML=`<b>Bước ${s+1}/${N}: ${S[s].n}</b><p>${S[s].d}</p>`;go(s)}}
+pb.onclick=()=>{if(T>=N)T=0;play=!play;pb.textContent=play?"Tạm dừng":"Phát"};
+document.getElementById("spd").onchange=e=>spd=+e.target.value;
+ct.addEventListener("start",()=>tw=null);
+let d0=null;R.domElement.addEventListener("pointerdown",e=>d0=[e.clientX,e.clientY]);
+R.domElement.addEventListener("pointerup",e=>{if(!d0||Math.hypot(e.clientX-d0[0],e.clientY-d0[1])>5)return;
+ const rc=new THREE.Raycaster(),r=R.domElement.getBoundingClientRect();rc.setFromCamera(new THREE.Vector2((e.clientX-r.left)/r.width*2-1,-(e.clientY-r.top)/r.height*2+1),cam);
+ const h=rc.intersectObjects(parts.filter(m=>m.visible&&m.material.opacity>.5),false);sel=h.length?h[0].object:null;show(sel);if(!play)upd()});
+addEventListener("keydown",e=>{if(e.key=="Escape"){sel=null;show(null)}if(e.key==" "&&e.target==document.body){e.preventDefault();pb.click()}});
+function rs(){R.setSize(innerWidth,innerHeight);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()}addEventListener("resize",rs);rs();
+const clk=new THREE.Clock();
+(function loop(){requestAnimationFrame(loop);const dt=Math.min(clk.getDelta(),.1);tm+=dt;
+ if(play){T=Math.min(N,T+dt*spd/4);if(T>=N){play=false;pb.textContent="Phát lại"}}
+ if(tw){cam.position.lerp(tw.c,.04);ct.target.lerp(tw.t,.05);if(cam.position.distanceTo(tw.c)<.01)tw=null}
+ ct.autoRotate=play&&T>7;ct.autoRotateSpeed=1.2;ct.update();upd();ui();R.render(sc,cam)})();
+</script></body></html>
