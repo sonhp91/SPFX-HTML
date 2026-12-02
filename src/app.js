@@ -10,6 +10,7 @@ const ui = {
   fileInput: document.querySelector("#file-input"),
   openFile: document.querySelector("#open-file"),
   openFileEmpty: document.querySelector("#open-file-empty"),
+  closeUpload: document.querySelector("#close-upload"),
   dropZone: document.querySelector("#drop-zone"),
   loading: document.querySelector("#loading"),
   loadingTitle: document.querySelector("#loading-title"),
@@ -125,8 +126,9 @@ async function initializeIfcEngine() {
 
 function bindEvents() {
   const openPicker = () => ui.fileInput.click();
-  ui.openFile.addEventListener("click", openPicker);
+  ui.openFile.addEventListener("click", showUploadPanel);
   ui.openFileEmpty.addEventListener("click", openPicker);
+  ui.closeUpload.addEventListener("click", () => hideUploadPanel(true));
   ui.fileInput.addEventListener("change", () => {
     const [file] = ui.fileInput.files;
     if (file) loadIfcFile(file);
@@ -175,6 +177,10 @@ function bindEvents() {
   ui.clearSelection.addEventListener("click", clearSelection);
   ui.propertyFilter.addEventListener("input", renderProperties);
   window.addEventListener("keydown", (event) => {
+    if (event.key === "Escape" && !ui.dropZone.hidden) {
+      hideUploadPanel(true);
+      return;
+    }
     if (event.key === "Escape") clearSelection();
   });
 }
@@ -263,7 +269,7 @@ async function loadIfcFile(file) {
     ui.meshCount.textContent = meshes.toLocaleString("vi-VN");
     ui.modelState.textContent = "Đã tải";
     ui.modelState.classList.add("is-loaded");
-    ui.dropZone.hidden = true;
+    hideUploadPanel();
     setViewControlsEnabled(true);
     fitCameraToObject(modelRoot, "iso");
     setFooter(`Đã tải ${file.name} · ${elementIDs.size.toLocaleString("vi-VN")} đối tượng · ${meshes.toLocaleString("vi-VN")} mesh`);
@@ -319,7 +325,6 @@ async function clearCurrentModel() {
   ui.fileSize.textContent = "—";
   ui.elementCount.textContent = "—";
   ui.meshCount.textContent = "—";
-  ui.dropZone.hidden = false;
   setViewControlsEnabled(false);
 }
 
@@ -549,6 +554,18 @@ function showLoading(title, detail) {
   ui.loadingDetail.textContent = detail;
 }
 function hideLoading() { ui.loading.hidden = true; }
+function showUploadPanel() {
+  hideError();
+  ui.dropZone.hidden = false;
+  ui.openFile.setAttribute("aria-expanded", "true");
+  requestAnimationFrame(() => ui.openFileEmpty.focus());
+}
+function hideUploadPanel(restoreFocus = false) {
+  ui.dropZone.hidden = true;
+  ui.dropZone.classList.remove("is-dragging");
+  ui.openFile.setAttribute("aria-expanded", "false");
+  if (restoreFocus) ui.openFile.focus();
+}
 function showError(message) {
   ui.viewerMessage.textContent = message;
   ui.viewerMessage.hidden = false;
