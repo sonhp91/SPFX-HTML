@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <meta name="description" content="IFC Viewer V1.0 — xem mô hình IFC trực tiếp trong trình duyệt." />
+  <meta name="theme-color" content="#07111f" />
+  <title>IFC Viewer V1.0</title>
+  <link rel="stylesheet" href="./styles.css" />
+  <script type="importmap">
+    {
+      "imports": {
+        "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
+        "web-ifc": "https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/web-ifc-api.js"
+      }
+    }
+  </script>
+</head>
+<body>
+  <div class="app-shell">
+    <header class="topbar">
+      <div class="brand" aria-label="IFC Viewer">
+        <div class="brand-mark" aria-hidden="true">IFC</div>
+        <div>
+          <h1>IFC Viewer</h1>
+          <span>V1.0 · Browser BIM workspace</span>
+        </div>
+      </div>
+
+      <div class="topbar-actions">
+        <div id="engine-status" class="status-pill" role="status" aria-live="polite">
+          <span class="status-dot"></span>
+          <span>Đang khởi tạo IFC Engine</span>
+        </div>
+        <input id="file-input" type="file" accept=".ifc" hidden />
+        <button id="open-file" class="button button-primary" type="button">
+          <span aria-hidden="true">＋</span> Mở tệp IFC
+        </button>
+      </div>
+    </header>
+
+    <main class="workspace">
+      <aside class="panel panel-left" aria-label="Thông tin mô hình và điều khiển">
+        <section class="panel-section">
+          <div class="section-heading">
+            <h2>Mô hình</h2>
+            <span id="model-state" class="badge">Chưa tải</span>
+          </div>
+          <dl class="model-meta">
+            <div><dt>Tên tệp</dt><dd id="file-name">—</dd></div>
+            <div><dt>Dung lượng</dt><dd id="file-size">—</dd></div>
+            <div><dt>Đối tượng</dt><dd id="element-count">—</dd></div>
+            <div><dt>Mesh</dt><dd id="mesh-count">—</dd></div>
+          </dl>
+        </section>
+
+        <section class="panel-section">
+          <h2>Góc nhìn</h2>
+          <div class="control-grid">
+            <button id="fit-model" class="tool-button" type="button" disabled>
+              <span class="tool-icon" aria-hidden="true">⌗</span>
+              Vừa mô hình
+            </button>
+            <button id="view-iso" class="tool-button" type="button" disabled>
+              <span class="tool-icon" aria-hidden="true">◇</span>
+              Isometric
+            </button>
+            <button id="view-top" class="tool-button" type="button" disabled>
+              <span class="tool-icon" aria-hidden="true">⬒</span>
+              Mặt bằng
+            </button>
+            <button id="toggle-grid" class="tool-button is-active" type="button" aria-pressed="true">
+              <span class="tool-icon" aria-hidden="true">▦</span>
+              Lưới nền
+            </button>
+          </div>
+        </section>
+
+        <section class="panel-section shortcuts">
+          <h2>Thao tác</h2>
+          <ul>
+            <li><kbd>Chuột trái</kbd><span>xoay góc nhìn</span></li>
+            <li><kbd>Chuột phải</kbd><span>di chuyển</span></li>
+            <li><kbd>Con lăn</kbd><span>thu phóng</span></li>
+            <li><kbd>Nhấp</kbd><span>chọn đối tượng</span></li>
+            <li><kbd>Esc</kbd><span>bỏ chọn</span></li>
+          </ul>
+        </section>
+
+        <section class="panel-section version-note">
+          <span class="eyebrow">Phạm vi V1.0</span>
+          <p>Tải IFC, xem 3D, điều hướng và đọc thuộc tính phần tử. Dữ liệu được xử lý cục bộ trong trình duyệt.</p>
+        </section>
+      </aside>
+
+      <section id="viewport" class="viewport" aria-label="Khung xem mô hình IFC 3D">
+        <div id="drop-zone" class="drop-zone">
+          <div class="drop-card">
+            <div class="drop-icon" aria-hidden="true">⬡</div>
+            <h2>Thả tệp IFC vào đây</h2>
+            <p>hoặc chọn “Mở tệp IFC” để bắt đầu</p>
+            <button id="open-file-empty" class="button button-secondary" type="button">Chọn tệp từ máy</button>
+            <small>Hỗ trợ IFC2X3, IFC4 và IFC4X3 tùy nội dung mô hình</small>
+          </div>
+        </div>
+
+        <div id="loading" class="loading-card" hidden>
+          <div class="spinner" aria-hidden="true"></div>
+          <div>
+            <strong id="loading-title">Đang đọc mô hình…</strong>
+            <span id="loading-detail">Khởi tạo dữ liệu hình học</span>
+          </div>
+        </div>
+
+        <div id="viewer-message" class="viewer-message" role="alert" hidden></div>
+        <div class="viewport-hint">Nhấp vào một cấu kiện để xem thuộc tính</div>
+      </section>
+
+      <aside class="panel panel-right" aria-label="Thuộc tính đối tượng IFC">
+        <section class="property-header">
+          <div>
+            <span class="eyebrow">Đối tượng đang chọn</span>
+            <h2 id="selected-name">Chưa chọn đối tượng</h2>
+            <p id="selected-type">Nhấp vào mô hình để kiểm tra dữ liệu IFC.</p>
+          </div>
+          <button id="clear-selection" class="icon-button" type="button" title="Bỏ chọn" aria-label="Bỏ chọn" disabled>×</button>
+        </section>
+
+        <label class="property-search" for="property-filter">
+          <span aria-hidden="true">⌕</span>
+          <input id="property-filter" type="search" placeholder="Lọc thuộc tính…" disabled />
+        </label>
+
+        <div id="property-content" class="property-content">
+          <div class="empty-properties">
+            <div aria-hidden="true">◎</div>
+            <p>Thuộc tính IFC sẽ xuất hiện tại đây.</p>
+          </div>
+        </div>
+      </aside>
+    </main>
+
+    <footer class="statusbar">
+      <span id="footer-status">Sẵn sàng</span>
+      <span>IFC Viewer V1.0.0</span>
+    </footer>
+  </div>
+
+  <script type="module" src="./src/app.js"></script>
+</body>
+</html>
