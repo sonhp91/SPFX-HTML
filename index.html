@@ -3,16 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="IFC Viewer V1.0.1 — xem mô hình IFC trực tiếp trong trình duyệt." />
+  <meta name="description" content="IFC Viewer V1.1.0 — mở mô hình IFC lớn nhanh hơn bằng Web Worker, GPU instancing và Turbo cache cục bộ." />
   <meta name="theme-color" content="#07111f" />
-  <title>IFC Viewer V1.0.1</title>
+  <title>IFC Viewer V1.1.0</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
       "imports": {
         "three": "https://cdn.jsdelivr.net/npm/three@0.186.1/build/three.module.js",
-        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/",
-        "web-ifc": "https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/web-ifc-api.js"
+        "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.186.1/examples/jsm/"
       }
     }
   </script>
@@ -24,14 +23,14 @@
         <div class="brand-mark" aria-hidden="true">IFC</div>
         <div>
           <h1>IFC Viewer</h1>
-          <span>V1.0.1 · Browser BIM workspace</span>
+          <span>V1.1.0 · Turbo large-model edition</span>
         </div>
       </div>
 
       <div class="topbar-actions">
         <div id="engine-status" class="status-pill" role="status" aria-live="polite">
           <span class="status-dot"></span>
-          <span>Đang khởi tạo IFC Engine</span>
+          <span>Đang khởi tạo Turbo IFC Engine</span>
         </div>
         <input id="file-input" type="file" accept=".ifc" hidden />
         <button id="open-file" class="button button-primary" type="button" aria-controls="drop-zone" aria-expanded="false">
@@ -50,9 +49,28 @@
           <dl class="model-meta">
             <div><dt>Tên tệp</dt><dd id="file-name">—</dd></div>
             <div><dt>Dung lượng</dt><dd id="file-size">—</dd></div>
+            <div><dt>Nguồn tải</dt><dd id="load-source">—</dd></div>
             <div><dt>Đối tượng</dt><dd id="element-count">—</dd></div>
-            <div><dt>Mesh</dt><dd id="mesh-count">—</dd></div>
+            <div><dt>Mesh gốc</dt><dd id="mesh-count">—</dd></div>
+            <div><dt>Draw calls</dt><dd id="draw-call-count">—</dd></div>
           </dl>
+        </section>
+
+        <section class="panel-section optimization-panel">
+          <div class="section-heading">
+            <h2>Tăng tốc</h2>
+            <span class="turbo-badge">Turbo</span>
+          </div>
+          <div class="optimization-list" aria-label="Các tối ưu đang bật">
+            <span>Web Worker</span>
+            <span>GPU instancing</span>
+            <span>On-demand render</span>
+          </div>
+          <p id="cache-status" class="cache-status" aria-live="polite">Đang kiểm tra Turbo cache…</p>
+          <div class="optimization-footer">
+            <span id="performance-mode">Cân bằng · 1.5×</span>
+            <button id="clear-cache" class="text-button" type="button">Xóa cache</button>
+          </div>
         </section>
 
         <section class="panel-section">
@@ -89,8 +107,8 @@
         </section>
 
         <section class="panel-section version-note">
-          <span class="eyebrow">Phạm vi V1.0</span>
-          <p>Tải IFC, xem 3D, điều hướng và đọc thuộc tính phần tử. Dữ liệu được xử lý cục bộ trong trình duyệt.</p>
+          <span class="eyebrow">V1.1 performance</span>
+          <p>Lần mở đầu tạo bản hình học tối ưu. Lần mở sau ưu tiên Turbo cache cục bộ; tệp IFC không được tải lên máy chủ.</p>
         </section>
       </aside>
 
@@ -100,17 +118,18 @@
             <button id="close-upload" class="upload-close" type="button" aria-label="Đóng mục tải tệp" title="Đóng">×</button>
             <div class="drop-icon" aria-hidden="true">⬡</div>
             <h2 id="upload-title">Thả tệp IFC vào đây</h2>
-            <p>hoặc chọn “Mở tệp IFC” để bắt đầu</p>
+            <p>Mô hình được tối ưu cục bộ bằng Turbo Engine</p>
             <button id="open-file-empty" class="button button-secondary" type="button">Chọn tệp từ máy</button>
-            <small>Hỗ trợ IFC2X3, IFC4 và IFC4X3 tùy nội dung mô hình</small>
+            <small>IFC2X3, IFC4, IFC4X3 · Không upload lên backend</small>
           </div>
         </div>
 
-        <div id="loading" class="loading-card" hidden>
+        <div id="loading" class="loading-card" role="status" aria-live="polite" hidden>
           <div class="spinner" aria-hidden="true"></div>
-          <div>
+          <div class="loading-copy">
             <strong id="loading-title">Đang đọc mô hình…</strong>
             <span id="loading-detail">Khởi tạo dữ liệu hình học</span>
+            <span class="loading-track" aria-hidden="true"><span></span></span>
           </div>
         </div>
 
@@ -144,7 +163,7 @@
 
     <footer class="statusbar">
       <span id="footer-status">Sẵn sàng</span>
-      <span>IFC Viewer V1.0.1</span>
+      <span>IFC Viewer V1.1.0 · local-first</span>
     </footer>
   </div>
 

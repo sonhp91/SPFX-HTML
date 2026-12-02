@@ -1,30 +1,47 @@
-# QA — IFC Viewer V1.0.1
+# QA — IFC Viewer V1.1.0
 
 Ngày kiểm tra: 2026-12-02
 
-## Đã đạt
+## Kiểm tra tự động/thực hiện trong gói phát hành
 
-- `src/app.js` vượt qua kiểm tra cú pháp bằng `node --check`.
-- `index.html` được phân tích thành công bằng HTML parser.
-- Máy chủ HTTP cục bộ trả về HTTP 200 cho `/`, `/styles.css`, `/src/app.js` và workflow GitHub Pages.
-- DOM có đủ các điểm móc chính: file input, nút mở tệp, viewport và vùng thuộc tính.
-- Bố cục desktop 1440 × 900 được giữ nguyên từ V1.0.0; thay đổi V1.0.1 chỉ bổ sung trạng thái ẩn/hiện và nút đóng cho mục tải tệp.
-- Phiên bản Three.js, web-ifc và đường dẫn `web-ifc.wasm` được ghim cố định.
-- Không còn TODO/FIXME trong mã nguồn phát hành.
-- Mục tải tệp có thuộc tính `hidden` khi khởi động và CSS bắt buộc `.drop-zone[hidden] { display: none; }`.
-- Nút **Mở tệp IFC** chỉ mở mục tải tệp; nút **Chọn tệp từ máy** mới kích hoạt bộ chọn tệp.
-- Luồng tải thành công gọi `hideUploadPanel()`; nút đóng và phím `Esc` cũng ẩn mục tải tệp.
+- `src/app.js` và `src/ifc.worker.js` vượt qua `node --check`.
+- `index.html` được HTML parser phân tích thành công.
+- DOM có đủ các điểm móc của viewer, thống kê hiệu năng, cache, loading và bảng thuộc tính.
+- Import Map ghim Three.js `0.186.1`; Worker ghim web-ifc `0.0.77` và cùng đường dẫn WASM.
+- Máy chủ HTTP cục bộ trả HTTP 200 cho `/`, `/styles.css`, `/src/app.js`, `/src/ifc.worker.js` và workflow Pages.
+- ZIP chứa đúng một thư mục gốc `IFC-Viewer-v1.1.0/` và đủ tệp phát hành.
+- Không còn `TODO`, `FIXME` hoặc `debugger` trong source phát hành.
+
+## Kiểm tra logic quan trọng
+
+- Dữ liệu hình học từ Worker dùng transferables thay vì clone các buffer lớn.
+- Worker đóng model trước khi mở model khác.
+- Hình học lặp lại được đóng gói một lần và tái sử dụng bởi `InstancedMesh`.
+- Express ID được lưu theo instance để raycast vẫn chọn đúng cấu kiện.
+- Highlight dùng overlay, không clone toàn bộ geometry.
+- Cache có version format, thời hạn 30 ngày, giới hạn 512 MB/model và kiểm tra quota.
+- Cache lỗi hoặc thiếu quota không làm hỏng luồng mở IFC.
+- Mô hình từ cache vẫn đọc thuộc tính bằng lazy-open của IFC nguồn.
+- Renderer không chạy liên tục khi camera đứng yên.
+- Overlay upload vẫn ẩn mặc định và hỗ trợ đóng bằng nút ×/Esc.
+
+## Smoke test bắt buộc trên trình duyệt
+
+1. Mở GitHub Pages và xác nhận **Turbo IFC Engine sẵn sàng**.
+2. Mở một IFC nhỏ; xác nhận mô hình xuất hiện, số mesh và draw calls lớn hơn 0.
+3. Xác nhận draw calls nhỏ hơn hoặc bằng mesh gốc.
+4. Orbit/pan/zoom; kiểm tra fit, isometric, top view và lưới.
+5. Chọn cấu kiện; xác nhận highlight, Express ID, IFC type và thuộc tính.
+6. Reload trang, mở lại đúng tệp; xác nhận **Nguồn tải: Turbo cache**.
+7. Ở lần mở từ cache, chọn cấu kiện đầu tiên và xác nhận thuộc tính được tải theo nhu cầu.
+8. Nhấn **Xóa cache**, reload và xác nhận tệp được xử lý lại.
+9. Thử một mô hình lớn; xác nhận giao diện vẫn phản hồi khi Worker đang phân tích.
+10. Mở DevTools → Performance/Memory để so sánh với V1.0.1 trên cùng tệp, trình duyệt và thiết bị.
 
 ## Giới hạn môi trường kiểm tra
 
-Môi trường đóng gói hiện không có Chromium binary cho Playwright và có thể chặn trình duyệt headless truy cập CDN bên ngoài bằng chính sách DNS/CORS. Vì vậy, vòng kiểm thử trình duyệt cuối cùng — tải thư viện từ CDN, khởi tạo WASM, mở một tệp IFC thật và xác nhận trực quan lớp upload — cần được chạy sau khi triển khai GitHub Pages hoặc trên máy có quyền truy cập `cdn.jsdelivr.net`.
+Môi trường đóng gói không có browser runtime được bảo đảm truy cập CDN/WASM. Vì vậy không thể xác nhận thời gian parse thực tế, GPU instancing, IndexedDB quota và raycast trên tệp IFC thật trong môi trường này. Các mục đó cần smoke-test sau triển khai hoặc trên máy có quyền truy cập `cdn.jsdelivr.net`.
 
-## Smoke test sau triển khai
+## Mẫu benchmark đề xuất
 
-1. Mở URL GitHub Pages và xác nhận trạng thái **IFC Engine sẵn sàng**.
-2. Kéo-thả một tệp IFC2X3 hoặc IFC4 hợp lệ.
-3. Xác nhận mô hình xuất hiện và thống kê đối tượng/mesh lớn hơn 0.
-4. Orbit, pan, zoom; kiểm tra nút Vừa mô hình, Isometric và Mặt bằng.
-5. Nhấp một cấu kiện; xác nhận Express ID, IFC type và bảng thuộc tính xuất hiện.
-6. Tìm một từ khóa trong ô Lọc thuộc tính và nhấn Esc để bỏ chọn.
-7. Xác nhận mục tải tệp không đè lên mô hình sau khi tải; nhấn **Mở tệp IFC** để hiện lại và nhấn nút × hoặc `Esc` để đóng.
+Ghi cho mỗi tệp: dung lượng IFC, số đối tượng, mesh gốc, draw calls, thời gian lần đầu, thời gian cache-hit, peak JS heap, GPU/device, trình duyệt và phiên bản. Chỉ so sánh V1.0.1/V1.1.0 khi dùng cùng tệp và cùng máy.

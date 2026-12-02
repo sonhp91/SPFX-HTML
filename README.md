@@ -1,82 +1,110 @@
-# IFC Viewer V1.0.1
+# IFC Viewer V1.1.0 — Turbo large-model edition
 
-Web App tĩnh để tải và xem mô hình IFC trực tiếp trong trình duyệt. V1.0 tập trung vào một luồng ổn định: **mở IFC → xem 3D → chọn cấu kiện → đọc thuộc tính**.
+Web app tĩnh để mở IFC trực tiếp trong trình duyệt. Bản V1.1.0 giữ mô hình **local-first** và tập trung giảm thời gian chờ, mức dùng RAM/GPU và độ giật khi mở mô hình lớn.
+
+## Tối ưu mới
+
+1. **Web Worker:** `web-ifc` phân tích và tessellate mô hình ngoài luồng giao diện. Tab vẫn phản hồi khi IFC đang được xử lý.
+2. **Khử hình học trùng lặp:** mỗi `geometryExpressID` chỉ tạo một `BufferGeometry`; các vị trí lặp lại dùng ma trận biến đổi.
+3. **GPU instancing:** các phần hình học có cùng geometry + material được gom vào `THREE.InstancedMesh`, giảm draw calls đáng kể.
+4. **Turbo cache cục bộ:** bản hình học nhị phân đã tối ưu được lưu trong IndexedDB. Lần mở sau bỏ qua bước parse/tessellation nặng.
+5. **Lazy properties:** khi mở từ Turbo cache, IFC chỉ được parse lại để đọc thuộc tính sau lần nhấp cấu kiện đầu tiên.
+6. **On-demand rendering:** không render 60 FPS khi camera đứng yên.
+7. **Adaptive quality:** mô hình từ 75.000 phần hình học trở lên tự hạ pixel ratio về `1×` để ưu tiên hiệu năng.
+8. **Bảo vệ dung lượng:** không tự cache một bản tối ưu lớn hơn 512 MB hoặc khi quota trình duyệt không đủ.
 
 ## Chức năng
 
-- Mở hoặc kéo-thả tệp `.ifc` từ máy người dùng.
-- Dựng hình học IFC bằng `web-ifc` và hiển thị bằng Three.js.
-- Orbit, pan, zoom; góc nhìn isometric, mặt bằng và vừa mô hình.
-- Chọn cấu kiện bằng raycasting và làm nổi bật cấu kiện.
+- Mở hoặc kéo-thả `.ifc` từ máy người dùng.
+- Xem 3D, orbit, pan, zoom, fit model, isometric và mặt bằng.
+- Chọn cấu kiện bằng raycast trên `InstancedMesh`.
 - Đọc, nhóm và lọc thuộc tính IFC theo Express ID.
-- Hiển thị tên tệp, dung lượng, số đối tượng và số mesh.
+- Hiển thị số đối tượng, số mesh gốc, số draw calls và nguồn tải.
+- Xóa Turbo cache ngay trong giao diện.
 - Responsive cho desktop, tablet và màn hình nhỏ.
-- Không tải tệp IFC lên máy chủ ứng dụng; dữ liệu được xử lý trong trình duyệt.
-- Mục tải tệp chỉ hiện khi nhấn **Mở tệp IFC** và tự ẩn sau khi mô hình tải thành công.
+- Không upload tệp IFC lên backend.
 
-## Công nghệ và phiên bản đã ghim
+## Công nghệ đã ghim
 
 - Three.js `0.186.1`
 - web-ifc `0.0.77`
-- ES Modules + Import Map
+- ES Modules + module Web Worker
+- IndexedDB
 - GitHub Pages
 
-Ứng dụng dùng CDN cho thư viện JavaScript và tệp WASM. Máy người dùng cần truy cập được `cdn.jsdelivr.net`.
+Ứng dụng dùng CDN cho JavaScript và WASM. Máy người dùng cần truy cập được `cdn.jsdelivr.net`.
+
+## Luồng mở mô hình
+
+### Lần đầu
+
+```text
+IFC File
+  → Web Worker / web-ifc
+  → unique geometries + packed instance arrays
+  → GPU instancing
+  → render
+  → lưu Turbo cache nền
+```
+
+### Lần sau trên cùng trình duyệt
+
+```text
+IFC File fingerprint
+  → IndexedDB Turbo cache
+  → GPU instancing
+  → render
+```
+
+Turbo cache được nhận diện bằng SHA-256 của metadata và mẫu 64 KB đầu/cuối tệp. Cache hết hạn sau 30 ngày và có thể xóa thủ công.
 
 ## Chạy cục bộ
 
-Không mở trực tiếp bằng `file://`, vì ES Modules và WASM cần HTTP.
+Không mở bằng `file://`; ES Modules, Worker và WASM cần HTTP.
 
 ```bash
-cd IFC-Viewer-v1.0.1
+cd IFC-Viewer-v1.1.0
 python3 -m http.server 8080
 ```
 
-Sau đó mở `http://localhost:8080`.
+Mở `http://localhost:8080`.
 
-## Đưa lên GitHub
+## Đưa lên GitHub Pages
 
 ```bash
 git init
 git add .
-git commit -m "fix: release IFC Viewer v1.0.1"
+git commit -m "feat: release IFC Viewer v1.1.0 turbo performance"
 git branch -M main
 git remote add origin https://github.com/<OWNER>/<REPOSITORY>.git
 git push -u origin main
-git tag -a v1.0.1 -m "IFC Viewer v1.0.1"
-git push origin v1.0.1
+git tag -a v1.1.0 -m "IFC Viewer v1.1.0"
+git push origin v1.1.0
 ```
 
-Trong repository:
-
-1. Vào **Settings → Pages**.
-2. Tại **Build and deployment**, chọn **Source: GitHub Actions**.
-3. Workflow `.github/workflows/pages.yml` sẽ triển khai nhánh `main`.
+Trong repository, chọn **Settings → Pages → Source: GitHub Actions**. Workflow `.github/workflows/pages.yml` triển khai nhánh `main`.
 
 ## Cấu trúc
 
 ```text
-IFC-Viewer-v1.0.1/
+IFC-Viewer-v1.1.0/
 ├── .github/workflows/pages.yml
-├── src/app.js
+├── src/
+│   ├── app.js
+│   └── ifc.worker.js
 ├── index.html
 ├── styles.css
-├── .nojekyll
+├── ARCHITECTURE.md
 ├── CHANGELOG.md
-├── LICENSE
 ├── QA.md
+├── LICENSE
 └── README.md
 ```
 
-## Giới hạn V1.0
+## Giới hạn và hướng nâng cấp
 
-- Tệp rất lớn có thể dùng nhiều RAM và làm chậm tab vì quá trình dựng hình chạy phía trình duyệt.
-- V1.0 chưa có cây không gian, mặt cắt, đo kích thước, phân loại theo tầng, ghi/sửa IFC hoặc xuất IFC.
-- V1.0 chưa tích hợp Microsoft 365 Copilot, Excel hoặc PDF.
-- Một số thuộc tính quan hệ sâu được giới hạn số dòng hiển thị để bảo vệ giao diện.
-
-## Lộ trình gần nhất
-
-- **V1.1:** tải lại tệp gốc, cây Project/Site/Building/Storey, cô lập/ẩn đối tượng.
-- **V1.2:** đọc Excel/PDF và liên kết dữ liệu tài liệu với đối tượng IFC.
-- **V2.0:** tích hợp Copilot Agent qua backend có xác thực.
+- Lần mở đầu vẫn phải parse IFC; Web Worker làm giao diện mượt hơn nhưng không loại bỏ chi phí đó.
+- IndexedDB phụ thuộc quota và chính sách của trình duyệt; cache có thể bị hệ điều hành thu hồi.
+- Tệp IFC cực lớn vẫn có thể vượt giới hạn RAM của thiết bị hoặc giới hạn `ArrayBuffer` của trình duyệt.
+- Bước tiếp theo cho triển khai nhiều người dùng là **tiền xử lý IFC một lần** thành Fragments/XKT hoặc định dạng streaming phía server/CDN. Xem `ARCHITECTURE.md`.
+- Cần đo benchmark trên chính các mô hình mục tiêu; không tuyên bố một tỷ lệ tăng tốc cố định khi chưa có dữ liệu thiết bị và tệp thực tế.
