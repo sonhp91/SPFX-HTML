@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
-import * as WebIFC from "web-ifc";
 
-const WASM_PATH = "https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/";
+const CACHE_DB_NAME = "ifc-viewer-turbo-v1";
+const CACHE_STORE_NAME = "models";
+const CACHE_FORMAT = 2;
+const CACHE_MAX_MODEL_BYTES = 512 * 1024 * 1024;
+const CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_PROPERTY_ROWS = 350;
 
 const ui = {
@@ -21,8 +24,13 @@ const ui = {
   modelState: document.querySelector("#model-state"),
   fileName: document.querySelector("#file-name"),
   fileSize: document.querySelector("#file-size"),
+  loadSource: document.querySelector("#load-source"),
   elementCount: document.querySelector("#element-count"),
   meshCount: document.querySelector("#mesh-count"),
+  drawCallCount: document.querySelector("#draw-call-count"),
+  performanceMode: document.querySelector("#performance-mode"),
+  cacheStatus: document.querySelector("#cache-status"),
+  clearCache: document.querySelector("#clear-cache"),
   fitModel: document.querySelector("#fit-model"),
   viewIso: document.querySelector("#view-iso"),
   viewTop: document.querySelector("#view-top"),
@@ -40,20 +48,33 @@ let camera;
 let controls;
 let grid;
 let modelRoot;
-let ifcApi;
-let ifcReadyPromise;
-let modelID = null;
+let selectionRoot;
+let selectionMaterial;
+let worker;
+let workerReadyPromise;
+let rejectWorkerReady;
+let requestCounter = 0;
+let activeFile = null;
+let activeFileKey = null;
+let workerModelKey = null;
+let propertyOpenPromise = null;
 let selectedExpressID = null;
-let selectedMeshes = [];
 let propertyRows = [];
 let pointerDown = null;
+let animationFrame = null;
+let controlsActive = false;
+let settleFrames = 0;
+let cacheEpoch = 0;
+const pendingWorkerRequests = new Map();
 
 const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
+const tempMatrix = new THREE.Matrix4();
 
 initScene();
 bindEvents();
-initializeIfcEngine();
+initializeIfcWorker().catch((error) => console.error("Không thể khởi tạo IFC Worker", error));
+initializeCacheStatus().catch((error) => console.info("Không thể đọc trạng thái Turbo cache", error));
 
 function initScene() {
   scene = new THREE.Scene();
@@ -63,8 +84,12 @@ function initScene() {
   camera = new THREE.PerspectiveCamera(45, 1, 0.01, 100000);
   camera.position.set(12, 10, 12);
 
-  renderer = new THREE.WebGLRenderer({ antialias: true, alpha: false, powerPreference: "high-performance" });
-  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+  renderer = new THREE.WebGLRenderer({
+    antialias: true,
+    alpha: false,
+    powerPreference: "high-performance"
+  });
+  renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.08;
@@ -76,6 +101,14 @@ function initScene() {
   controls.dampingFactor = 0.08;
   controls.screenSpacePanning = true;
   controls.target.set(0, 0, 0);
+  controls.addEventListener("start", () => {
+    controlsActive = true;
+    requestRender(60);
+  });
+  controls.addEventListener("end", () => {
+    controlsActive = false;
+    requestRender(24);
+  });
 
   scene.add(new THREE.HemisphereLight(0xd9edff, 0x15202d, 2.4));
   const keyLight = new THREE.DirectionalLight(0xffffff, 2.2);
@@ -94,34 +127,29 @@ function initScene() {
   modelRoot.name = "IFCModel";
   scene.add(modelRoot);
 
+  selectionRoot = new THREE.Group();
+  selectionRoot.name = "IFCSelection";
+  scene.add(selectionRoot);
+
+  selectionMaterial = new THREE.MeshStandardMaterial({
+    color: 0x36d7c2,
+    emissive: 0x0b5c55,
+    emissiveIntensity: 1.05,
+    metalness: 0,
+    roughness: 0.5,
+    side: THREE.DoubleSide,
+    transparent: true,
+    opacity: 0.82,
+    depthTest: true,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1
+  });
+
   const resizeObserver = new ResizeObserver(resizeRenderer);
   resizeObserver.observe(ui.viewport);
   resizeRenderer();
-  renderer.setAnimationLoop(() => {
-    controls.update();
-    renderer.render(scene, camera);
-  });
-}
-
-async function initializeIfcEngine() {
-  if (ifcReadyPromise) return ifcReadyPromise;
-  ifcReadyPromise = (async () => {
-    try {
-      setEngineState("loading", "Đang khởi tạo IFC Engine");
-      ifcApi = new WebIFC.IfcAPI();
-      ifcApi.SetWasmPath(WASM_PATH);
-      await ifcApi.Init();
-      setEngineState("ready", "IFC Engine sẵn sàng");
-      setFooter("Sẵn sàng mở tệp IFC");
-      return ifcApi;
-    } catch (error) {
-      ifcReadyPromise = null;
-      setEngineState("error", "Không thể tải IFC Engine");
-      showError(`Không thể khởi tạo bộ đọc IFC. Kiểm tra kết nối mạng hoặc chính sách CDN. ${error?.message ?? error}`);
-      throw error;
-    }
-  })();
-  return ifcReadyPromise;
+  requestRender(2);
 }
 
 function bindEvents() {
@@ -173,9 +201,11 @@ function bindEvents() {
     grid.visible = !grid.visible;
     ui.toggleGrid.classList.toggle("is-active", grid.visible);
     ui.toggleGrid.setAttribute("aria-pressed", String(grid.visible));
+    requestRender(2);
   });
   ui.clearSelection.addEventListener("click", clearSelection);
   ui.propertyFilter.addEventListener("input", renderProperties);
+  ui.clearCache.addEventListener("click", clearTurboCache);
   window.addEventListener("keydown", (event) => {
     if (event.key === "Escape" && !ui.dropZone.hidden) {
       hideUploadPanel(true);
@@ -185,6 +215,80 @@ function bindEvents() {
   });
 }
 
+async function initializeIfcWorker() {
+  if (workerReadyPromise) return workerReadyPromise;
+
+  workerReadyPromise = new Promise((resolve, reject) => {
+    rejectWorkerReady = reject;
+    try {
+      setEngineState("loading", "Đang khởi tạo Turbo IFC Engine");
+      worker = new Worker(new URL("./ifc.worker.js", import.meta.url), { type: "module" });
+      worker.addEventListener("message", (event) => handleWorkerMessage(event, resolve, reject));
+      worker.addEventListener("error", (event) => {
+        const error = new Error(event.message || "IFC Worker không thể khởi động.");
+        reject(error);
+        rejectAllWorkerRequests(error);
+        setEngineState("error", "Turbo IFC Engine lỗi");
+        showError(`Không thể khởi tạo bộ đọc IFC. Kiểm tra kết nối CDN. ${error.message}`);
+      });
+    } catch (error) {
+      reject(error);
+    }
+  });
+
+  try {
+    await workerReadyPromise;
+    setEngineState("ready", "Turbo IFC Engine sẵn sàng");
+    setFooter("Sẵn sàng mở tệp IFC · Web Worker + Turbo cache");
+  } catch (error) {
+    workerReadyPromise = null;
+    throw error;
+  }
+  return workerReadyPromise;
+}
+
+function handleWorkerMessage(event, resolveReady, rejectReady) {
+  const message = event.data ?? {};
+  if (message.type === "READY") {
+    resolveReady();
+    return;
+  }
+  if (message.type === "PROGRESS") {
+    if (!ui.loading.hidden) showLoading(message.title, message.detail);
+    return;
+  }
+  if (message.type === "ERROR" && !message.requestId) {
+    const error = new Error(message.message || "IFC Worker gặp lỗi.");
+    rejectReady(error);
+    rejectWorkerReady?.(error);
+    rejectAllWorkerRequests(error);
+    return;
+  }
+
+  const pending = pendingWorkerRequests.get(message.requestId);
+  if (!pending) return;
+  pendingWorkerRequests.delete(message.requestId);
+  if (message.type === "ERROR") {
+    pending.reject(new Error(message.message || "IFC Worker gặp lỗi."));
+  } else {
+    pending.resolve(message.payload);
+  }
+}
+
+async function requestWorker(type, payload = {}, transferables = []) {
+  await initializeIfcWorker();
+  const requestId = `request-${++requestCounter}`;
+  return new Promise((resolve, reject) => {
+    pendingWorkerRequests.set(requestId, { resolve, reject });
+    worker.postMessage({ requestId, type, payload }, transferables);
+  });
+}
+
+function rejectAllWorkerRequests(error) {
+  for (const pending of pendingWorkerRequests.values()) pending.reject(error);
+  pendingWorkerRequests.clear();
+}
+
 async function loadIfcFile(file) {
   if (!file.name.toLowerCase().endsWith(".ifc")) {
     showError("Vui lòng chọn tệp có phần mở rộng .ifc.");
@@ -192,90 +296,62 @@ async function loadIfcFile(file) {
   }
 
   hideError();
-  showLoading("Đang đọc mô hình…", "Khởi tạo IFC Engine");
+  showLoading("Đang chuẩn bị mô hình…", "Tạo dấu vân tay cục bộ để kiểm tra Turbo cache");
   setFooter(`Đang mở ${file.name}`);
 
   try {
-    await initializeIfcEngine();
-    await clearCurrentModel();
+    await initializeIfcWorker();
+    await clearCurrentModel(true);
+    activeFile = file;
+    activeFileKey = await createFileKey(file);
 
-    showLoading("Đang đọc mô hình…", "Nạp dữ liệu IFC vào bộ nhớ");
-    const bytes = new Uint8Array(await file.arrayBuffer());
-    modelID = await ifcApi.OpenModel(bytes, {
-      COORDINATE_TO_ORIGIN: true,
-      USE_FAST_BOOLS: true
-    });
+    showLoading("Đang kiểm tra Turbo cache…", "Tìm bản hình học đã tối ưu trên thiết bị này");
+    let payload = await getCachedModel(activeFileKey);
+    let source = "Turbo cache";
 
-    if (modelID === null || modelID === undefined || modelID < 0) {
-      throw new Error("IFC Engine không tạo được model ID hợp lệ.");
+    if (!payload) {
+      source = "IFC mới";
+      showLoading("Đang đọc mô hình…", "Dữ liệu IFC được chuyển sang Web Worker để giao diện không bị khóa");
+      const buffer = await file.arrayBuffer();
+      payload = await requestWorker("PARSE", { buffer }, [buffer]);
+      workerModelKey = activeFileKey;
     }
 
-    showLoading("Đang dựng hình học…", "Chuyển đổi IFC thành mesh 3D");
-    const elementIDs = new Set();
-    let meshes = 0;
-    const materialCache = new Map();
-
-    ifcApi.StreamAllMeshes(modelID, (flatMesh) => {
-      const expressID = Number(flatMesh.expressID);
-      elementIDs.add(expressID);
-      const geometries = flatMesh.geometries;
-
-      for (let index = 0; index < geometries.size(); index += 1) {
-        const placed = geometries.get(index);
-        const geometry = ifcApi.GetGeometry(modelID, placed.geometryExpressID);
-        try {
-          const vertexData = ifcApi.GetVertexArray(geometry.GetVertexData(), geometry.GetVertexDataSize());
-          const indexData = ifcApi.GetIndexArray(geometry.GetIndexData(), geometry.GetIndexDataSize());
-          const bufferGeometry = createBufferGeometry(vertexData, indexData);
-          const transform = new THREE.Matrix4().fromArray(placed.flatTransformation);
-          bufferGeometry.applyMatrix4(transform);
-          bufferGeometry.computeBoundingBox();
-          bufferGeometry.computeBoundingSphere();
-
-          const color = placed.color;
-          const alpha = Number.isFinite(color.w) ? color.w : 1;
-          const key = [color.x, color.y, color.z, alpha].map((value) => Number(value).toFixed(3)).join("|");
-          let material = materialCache.get(key);
-          if (!material) {
-            material = new THREE.MeshStandardMaterial({
-              color: new THREE.Color(color.x, color.y, color.z),
-              metalness: 0.02,
-              roughness: 0.76,
-              side: THREE.DoubleSide,
-              transparent: alpha < 0.999,
-              opacity: alpha,
-              depthWrite: alpha >= 0.999
-            });
-            materialCache.set(key, material);
-          }
-
-          const mesh = new THREE.Mesh(bufferGeometry, material);
-          mesh.userData.expressID = expressID;
-          mesh.userData.sharedMaterial = material;
-          modelRoot.add(mesh);
-          meshes += 1;
-        } finally {
-          if (typeof geometry.delete === "function") geometry.delete();
-        }
-      }
-    });
-
-    if (!meshes) throw new Error("Không tìm thấy hình học hiển thị trong tệp IFC này.");
+    showLoading("Đang tạo mô hình 3D…", "Gộp hình học lặp lại bằng GPU instancing");
+    const stats = await buildOptimizedModel(payload);
+    applyAdaptiveRenderQuality(payload.meshCount);
 
     ui.fileName.textContent = file.name;
     ui.fileName.title = file.name;
     ui.fileSize.textContent = formatBytes(file.size);
-    ui.elementCount.textContent = elementIDs.size.toLocaleString("vi-VN");
-    ui.meshCount.textContent = meshes.toLocaleString("vi-VN");
+    ui.loadSource.textContent = source;
+    ui.elementCount.textContent = Number(payload.elementCount).toLocaleString("vi-VN");
+    ui.meshCount.textContent = Number(payload.meshCount).toLocaleString("vi-VN");
+    ui.drawCallCount.textContent = Number(stats.drawCalls).toLocaleString("vi-VN");
     ui.modelState.textContent = "Đã tải";
     ui.modelState.classList.add("is-loaded");
     hideUploadPanel();
     setViewControlsEnabled(true);
     fitCameraToObject(modelRoot, "iso");
-    setFooter(`Đã tải ${file.name} · ${elementIDs.size.toLocaleString("vi-VN")} đối tượng · ${meshes.toLocaleString("vi-VN")} mesh`);
+
+    const reduction = payload.meshCount > 0
+      ? Math.max(0, Math.round((1 - stats.drawCalls / payload.meshCount) * 100))
+      : 0;
+    setFooter(
+      `${source === "Turbo cache" ? "Mở nhanh từ Turbo cache" : "Đã tối ưu"} · ` +
+      `${Number(payload.elementCount).toLocaleString("vi-VN")} đối tượng · ` +
+      `${Number(stats.drawCalls).toLocaleString("vi-VN")} draw calls · giảm ${reduction}%`
+    );
+
+    if (source === "Turbo cache") {
+      ui.cacheStatus.textContent = "Đang dùng bản tối ưu lưu cục bộ. Thuộc tính IFC sẽ được đọc theo nhu cầu.";
+    } else {
+      ui.cacheStatus.textContent = "Mô hình đã tối ưu; đang lưu Turbo cache nền cho lần mở sau.";
+      scheduleCacheStore(activeFileKey, payload, file);
+    }
   } catch (error) {
     console.error(error);
-    await clearCurrentModel();
+    await clearCurrentModel(true);
     showError(`Không thể mở tệp IFC. ${error?.message ?? error}`);
     setFooter("Mở tệp thất bại");
   } finally {
@@ -283,49 +359,125 @@ async function loadIfcFile(file) {
   }
 }
 
-function createBufferGeometry(vertices, indices) {
-  const vertexCount = Math.floor(vertices.length / 6);
-  const positions = new Float32Array(vertexCount * 3);
-  const normals = new Float32Array(vertexCount * 3);
+async function buildOptimizedModel(payload) {
+  const geometries = payload.geometries.map((source) => {
+    const geometry = new THREE.BufferGeometry();
+    const positions = asTypedArray(source.positions, Float32Array);
+    const normals = asTypedArray(source.normals, Float32Array);
+    const indices = asTypedArray(source.indices, Uint32Array);
+    geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
+    geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
+    geometry.setIndex(new THREE.BufferAttribute(indices, 1));
+    geometry.computeBoundingBox();
+    geometry.computeBoundingSphere();
+    return geometry;
+  });
 
-  for (let source = 0, target = 0; source + 5 < vertices.length; source += 6, target += 3) {
-    positions[target] = vertices[source];
-    positions[target + 1] = vertices[source + 1];
-    positions[target + 2] = vertices[source + 2];
-    normals[target] = vertices[source + 3];
-    normals[target + 1] = vertices[source + 4];
-    normals[target + 2] = vertices[source + 5];
+  const geometryIndices = asTypedArray(payload.geometryIndices, Uint32Array);
+  const expressIDs = asTypedArray(payload.expressIDs, Uint32Array);
+  const matrices = asTypedArray(payload.matrices, Float32Array);
+  const colors = asTypedArray(payload.colors, Float32Array);
+  const groups = new Map();
+
+  for (let index = 0; index < geometryIndices.length; index += 1) {
+    const colorOffset = index * 4;
+    const r = colors[colorOffset] ?? 0.72;
+    const g = colors[colorOffset + 1] ?? 0.76;
+    const b = colors[colorOffset + 2] ?? 0.8;
+    const a = colors[colorOffset + 3] ?? 1;
+    const materialKey = [r, g, b, a].map((value) => Number(value).toFixed(4)).join("|");
+    const key = `${geometryIndices[index]}|${materialKey}`;
+    if (!groups.has(key)) {
+      groups.set(key, {
+        geometryIndex: geometryIndices[index],
+        color: [r, g, b, a],
+        instanceIndices: []
+      });
+    }
+    groups.get(key).instanceIndices.push(index);
   }
 
-  const geometry = new THREE.BufferGeometry();
-  geometry.setAttribute("position", new THREE.BufferAttribute(positions, 3));
-  geometry.setAttribute("normal", new THREE.BufferAttribute(normals, 3));
-  geometry.setIndex(new THREE.BufferAttribute(new Uint32Array(indices), 1));
-  return geometry;
+  let groupIndex = 0;
+  for (const group of groups.values()) {
+    const [r, g, b, a] = group.color;
+    const material = new THREE.MeshStandardMaterial({
+      color: new THREE.Color(r, g, b),
+      metalness: 0.02,
+      roughness: 0.76,
+      side: THREE.DoubleSide,
+      transparent: a < 0.999,
+      opacity: a,
+      depthWrite: a >= 0.999
+    });
+    const mesh = new THREE.InstancedMesh(
+      geometries[group.geometryIndex],
+      material,
+      group.instanceIndices.length
+    );
+    mesh.name = `IFCInstanceGroup-${groupIndex++}`;
+    mesh.userData.expressIDs = new Uint32Array(group.instanceIndices.length);
+
+    group.instanceIndices.forEach((sourceIndex, instanceIndex) => {
+      tempMatrix.fromArray(matrices, sourceIndex * 16);
+      mesh.setMatrixAt(instanceIndex, tempMatrix);
+      mesh.userData.expressIDs[instanceIndex] = expressIDs[sourceIndex];
+    });
+
+    mesh.instanceMatrix.needsUpdate = true;
+    mesh.computeBoundingBox();
+    mesh.computeBoundingSphere();
+    modelRoot.add(mesh);
+  }
+
+  requestRender(3);
+  await yieldToBrowser();
+  return { drawCalls: groups.size, uniqueGeometries: geometries.length };
 }
 
-async function clearCurrentModel() {
-  clearSelection();
-  const uniqueMaterials = new Set();
-  for (const child of [...modelRoot.children]) {
-    const materials = Array.isArray(child.material) ? child.material : [child.material];
-    materials.filter(Boolean).forEach((material) => uniqueMaterials.add(material));
-    modelRoot.remove(child);
-    child.geometry?.dispose();
+function asTypedArray(value, Type) {
+  if (value instanceof Type) return value;
+  if (value instanceof ArrayBuffer) return new Type(value);
+  if (ArrayBuffer.isView(value)) {
+    return new Type(value.buffer, value.byteOffset, value.byteLength / Type.BYTES_PER_ELEMENT);
   }
-  uniqueMaterials.forEach((material) => material.dispose());
+  return Type.from(value ?? []);
+}
 
-  if (ifcApi && modelID !== null) {
-    try { ifcApi.CloseModel(modelID); } catch (error) { console.warn("Không thể đóng model IFC", error); }
+async function clearCurrentModel(closeWorker = false) {
+  clearSelection();
+  const geometries = new Set();
+  const materials = new Set();
+  for (const child of [...modelRoot.children]) {
+    if (child.geometry) geometries.add(child.geometry);
+    const childMaterials = Array.isArray(child.material) ? child.material : [child.material];
+    childMaterials.filter(Boolean).forEach((material) => materials.add(material));
+    modelRoot.remove(child);
   }
-  modelID = null;
+  geometries.forEach((geometry) => geometry.dispose());
+  materials.forEach((material) => material.dispose());
+
+  if (closeWorker && workerReadyPromise) {
+    try {
+      await requestWorker("CLOSE");
+    } catch (error) {
+      console.warn("Không thể đóng model IFC trong Worker", error);
+    }
+    workerModelKey = null;
+  }
+
+  activeFile = null;
+  activeFileKey = null;
+  propertyOpenPromise = null;
   ui.modelState.textContent = "Chưa tải";
   ui.modelState.classList.remove("is-loaded");
   ui.fileName.textContent = "—";
   ui.fileSize.textContent = "—";
+  ui.loadSource.textContent = "—";
   ui.elementCount.textContent = "—";
   ui.meshCount.textContent = "—";
+  ui.drawCallCount.textContent = "—";
   setViewControlsEnabled(false);
+  requestRender(2);
 }
 
 function pickElement(event) {
@@ -334,53 +486,81 @@ function pickElement(event) {
   pointer.y = -((event.clientY - rect.top) / rect.height) * 2 + 1;
   raycaster.setFromCamera(pointer, camera);
   const [hit] = raycaster.intersectObjects(modelRoot.children, false);
-  if (!hit) {
+  if (!hit || !Number.isInteger(hit.instanceId)) {
     clearSelection();
     return;
   }
-  const expressID = hit.object.userData.expressID;
+  const expressID = Number(hit.object.userData.expressIDs?.[hit.instanceId]);
   if (Number.isFinite(expressID)) selectElement(expressID);
 }
 
 async function selectElement(expressID) {
-  restoreSelectedMaterials();
+  clearSelectionOverlay();
   selectedExpressID = expressID;
-  selectedMeshes = modelRoot.children.filter((mesh) => mesh.userData.expressID === expressID);
-  selectedMeshes.forEach((mesh) => {
-    mesh.userData.selectionMaterial = mesh.material.clone();
-    mesh.userData.selectionMaterial.color.lerp(new THREE.Color(0x36d7c2), 0.48);
-    mesh.userData.selectionMaterial.emissive.setHex(0x0b5c55);
-    mesh.userData.selectionMaterial.emissiveIntensity = 0.9;
-    mesh.material = mesh.userData.selectionMaterial;
-  });
+
+  for (const child of modelRoot.children) {
+    const ids = child.userData.expressIDs;
+    if (!ids) continue;
+    for (let instanceId = 0; instanceId < ids.length; instanceId += 1) {
+      if (ids[instanceId] !== expressID) continue;
+      child.getMatrixAt(instanceId, tempMatrix);
+      const overlay = new THREE.Mesh(child.geometry, selectionMaterial);
+      overlay.matrix.copy(child.matrix).multiply(tempMatrix);
+      overlay.matrixAutoUpdate = false;
+      overlay.frustumCulled = true;
+      selectionRoot.add(overlay);
+    }
+  }
 
   ui.clearSelection.disabled = false;
   ui.propertyFilter.disabled = false;
   ui.selectedName.textContent = `Express ID ${expressID}`;
   ui.selectedType.textContent = "Đang đọc thuộc tính IFC…";
   ui.propertyContent.innerHTML = '<div class="empty-properties"><div class="spinner"></div><p>Đang truy vấn dữ liệu phần tử…</p></div>';
+  requestRender(2);
 
+  const selectionToken = expressID;
   try {
-    const properties = await ifcApi.GetLine(modelID, expressID, true);
-    const typeName = getIfcTypeName(properties?.type);
+    await ensureWorkerModelForProperties();
+    const result = await requestWorker("GET_PROPERTIES", { expressID });
+    if (selectedExpressID !== selectionToken) return;
+    const properties = result.properties;
     const displayName = unwrapValue(properties?.Name) || unwrapValue(properties?.LongName) || `Express ID ${expressID}`;
     ui.selectedName.textContent = displayName;
-    ui.selectedType.textContent = `${typeName} · Express ID ${expressID}`;
-    propertyRows = flattenProperties(properties);
+    ui.selectedType.textContent = `${result.typeName || "IFC Entity"} · Express ID ${expressID}`;
+    propertyRows = flattenProperties(properties, result.typeName);
     ui.propertyFilter.value = "";
     renderProperties();
   } catch (error) {
     console.error(error);
+    if (selectedExpressID !== selectionToken) return;
     propertyRows = [];
     ui.selectedType.textContent = `Express ID ${expressID}`;
     ui.propertyContent.innerHTML = '<div class="no-results">Không thể đọc thuộc tính của phần tử này.</div>';
   }
 }
 
+async function ensureWorkerModelForProperties() {
+  if (workerModelKey === activeFileKey) return;
+  if (!activeFile || !activeFileKey) throw new Error("Không còn tệp IFC nguồn để đọc thuộc tính.");
+  if (propertyOpenPromise) return propertyOpenPromise;
+
+  propertyOpenPromise = (async () => {
+    const buffer = await activeFile.arrayBuffer();
+    await requestWorker("OPEN_PROPERTIES", { buffer }, [buffer]);
+    workerModelKey = activeFileKey;
+  })();
+
+  try {
+    await propertyOpenPromise;
+  } finally {
+    propertyOpenPromise = null;
+  }
+}
+
 function clearSelection() {
-  restoreSelectedMaterials();
+  clearSelectionOverlay();
   selectedExpressID = null;
-  selectedMeshes = [];
   propertyRows = [];
   ui.selectedName.textContent = "Chưa chọn đối tượng";
   ui.selectedType.textContent = "Nhấp vào mô hình để kiểm tra dữ liệu IFC.";
@@ -388,19 +568,14 @@ function clearSelection() {
   ui.propertyFilter.disabled = true;
   ui.propertyFilter.value = "";
   ui.propertyContent.innerHTML = '<div class="empty-properties"><div aria-hidden="true">◎</div><p>Thuộc tính IFC sẽ xuất hiện tại đây.</p></div>';
+  requestRender(2);
 }
 
-function restoreSelectedMaterials() {
-  selectedMeshes.forEach((mesh) => {
-    if (mesh.userData.selectionMaterial) {
-      mesh.userData.selectionMaterial.dispose();
-      delete mesh.userData.selectionMaterial;
-    }
-    mesh.material = mesh.userData.sharedMaterial;
-  });
+function clearSelectionOverlay() {
+  for (const child of [...selectionRoot.children]) selectionRoot.remove(child);
 }
 
-function flattenProperties(root) {
+function flattenProperties(root, typeName) {
   const rows = [];
   const visited = new WeakSet();
 
@@ -431,7 +606,7 @@ function flattenProperties(root) {
   };
 
   rows.push({ group: "Định danh", key: "expressID", value: String(root?.expressID ?? selectedExpressID ?? "—") });
-  rows.push({ group: "Định danh", key: "type", value: getIfcTypeName(root?.type) });
+  rows.push({ group: "Định danh", key: "type", value: typeName || "IFC Entity" });
   walk(root, "", "Thông tin", 0);
   return rows;
 }
@@ -485,18 +660,11 @@ function formatPropertyValue(value) {
   if (typeof value === "boolean") return value ? "True" : "False";
   if (typeof value === "number") return Number.isInteger(value) ? String(value) : String(Number(value.toFixed(6)));
   if (typeof value === "string") return value;
-  try { return JSON.stringify(value); } catch { return String(value); }
-}
-
-function getIfcTypeName(typeCode) {
-  if (!Number.isFinite(typeCode)) return "IFC Entity";
   try {
-    if (typeof ifcApi?.GetNameFromTypeCode === "function") return ifcApi.GetNameFromTypeCode(typeCode) || `IFC type ${typeCode}`;
-    if (typeof WebIFC.GetNameFromTypeCode === "function") return WebIFC.GetNameFromTypeCode(typeCode) || `IFC type ${typeCode}`;
-  } catch (error) {
-    console.debug("Không ánh xạ được IFC type", error);
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
   }
-  return `IFC type ${typeCode}`;
 }
 
 function fitCameraToObject(object, view = "iso") {
@@ -508,7 +676,6 @@ function fitCameraToObject(object, view = "iso") {
   const radius = Math.max(sphere.radius, 0.1);
   const fov = THREE.MathUtils.degToRad(camera.fov);
   const distance = (radius / Math.sin(fov / 2)) * 1.15;
-
   const direction = view === "top"
     ? new THREE.Vector3(0.001, 1, 0.001)
     : new THREE.Vector3(1, 0.82, 1).normalize();
@@ -526,6 +693,30 @@ function fitCameraToObject(object, view = "iso") {
   grid.position.y = box.min.y - Math.max(radius * 0.003, 0.002);
   const gridScale = Math.max(radius / 30, 0.1);
   grid.scale.setScalar(gridScale);
+  requestRender(3);
+}
+
+function applyAdaptiveRenderQuality(meshCount) {
+  const largeModel = meshCount >= 75000;
+  const pixelRatio = largeModel ? 1 : Math.min(window.devicePixelRatio, 1.5);
+  renderer.setPixelRatio(pixelRatio);
+  ui.performanceMode.textContent = largeModel ? "Hiệu năng cao · 1×" : `Cân bằng · ${pixelRatio.toFixed(1)}×`;
+  resizeRenderer();
+}
+
+function requestRender(frames = 1) {
+  settleFrames = Math.max(settleFrames, frames);
+  if (!animationFrame) animationFrame = requestAnimationFrame(renderFrame);
+}
+
+function renderFrame() {
+  animationFrame = null;
+  const changed = controls.update();
+  renderer.render(scene, camera);
+  settleFrames = Math.max(0, settleFrames - 1);
+  if (controlsActive || changed || settleFrames > 0) {
+    animationFrame = requestAnimationFrame(renderFrame);
+  }
 }
 
 function resizeRenderer() {
@@ -534,6 +725,182 @@ function resizeRenderer() {
   renderer.setSize(width, height, false);
   camera.aspect = width / height;
   camera.updateProjectionMatrix();
+  requestRender(2);
+}
+
+async function createFileKey(file) {
+  const sampleSize = 64 * 1024;
+  const first = new Uint8Array(await file.slice(0, Math.min(sampleSize, file.size)).arrayBuffer());
+  const lastStart = Math.max(0, file.size - sampleSize);
+  const last = new Uint8Array(await file.slice(lastStart, file.size).arrayBuffer());
+  const metadata = new TextEncoder().encode(`${file.name}|${file.size}|${file.lastModified}`);
+  const combined = new Uint8Array(metadata.length + first.length + last.length);
+  combined.set(metadata, 0);
+  combined.set(first, metadata.length);
+  combined.set(last, metadata.length + first.length);
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", combined));
+  return [...digest].map((value) => value.toString(16).padStart(2, "0")).join("");
+}
+
+function openCacheDatabase() {
+  return new Promise((resolve, reject) => {
+    if (!("indexedDB" in window)) {
+      reject(new Error("Trình duyệt không hỗ trợ IndexedDB."));
+      return;
+    }
+    const request = indexedDB.open(CACHE_DB_NAME, 1);
+    request.addEventListener("upgradeneeded", () => {
+      if (!request.result.objectStoreNames.contains(CACHE_STORE_NAME)) {
+        request.result.createObjectStore(CACHE_STORE_NAME, { keyPath: "key" });
+      }
+    });
+    request.addEventListener("success", () => resolve(request.result));
+    request.addEventListener("error", () => reject(request.error));
+  });
+}
+
+async function getCachedModel(key) {
+  try {
+    const db = await openCacheDatabase();
+    const record = await idbRequest(db, "readonly", (store) => store.get(key));
+    db.close();
+    if (!record || record.cacheFormat !== CACHE_FORMAT) return null;
+    if (Date.now() - record.cachedAt > CACHE_MAX_AGE_MS) {
+      await deleteCachedRecord(key);
+      return null;
+    }
+    return record.payload;
+  } catch (error) {
+    console.info("Turbo cache chưa khả dụng", error);
+    ui.cacheStatus.textContent = "Turbo cache không khả dụng; mô hình vẫn được tối ưu trong Web Worker.";
+    return null;
+  }
+}
+
+function scheduleCacheStore(key, payload, file) {
+  const scheduledEpoch = cacheEpoch;
+  const store = () => {
+    if (scheduledEpoch !== cacheEpoch) return;
+    putCachedModel(key, payload, file);
+  };
+  if ("requestIdleCallback" in window) {
+    window.requestIdleCallback(store, { timeout: 2500 });
+  } else {
+    setTimeout(store, 300);
+  }
+}
+
+async function putCachedModel(key, payload, file) {
+  const estimatedBytes = Number(payload.estimatedBytes) || estimatePayloadBytes(payload);
+  if (estimatedBytes > CACHE_MAX_MODEL_BYTES) {
+    if (activeFileKey === key) {
+      ui.cacheStatus.textContent = `Không lưu cache vì bản tối ưu lớn hơn ${formatBytes(CACHE_MAX_MODEL_BYTES)}.`;
+    }
+    return;
+  }
+
+  try {
+    if (navigator.storage?.estimate) {
+      const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+      const available = Math.max(0, quota - usage);
+      if (quota && available < estimatedBytes * 1.25) {
+        if (activeFileKey === key) {
+          ui.cacheStatus.textContent = "Không đủ dung lượng trình duyệt để lưu Turbo cache; mô hình hiện tại vẫn hoạt động.";
+        }
+        return;
+      }
+    }
+
+    const db = await openCacheDatabase();
+    await idbRequest(db, "readwrite", (store) => store.put({
+      key,
+      cacheFormat: CACHE_FORMAT,
+      cachedAt: Date.now(),
+      sourceName: file.name,
+      sourceSize: file.size,
+      estimatedBytes,
+      payload
+    }));
+    db.close();
+    if (activeFileKey === key) {
+      ui.cacheStatus.textContent = `Đã lưu ${formatBytes(estimatedBytes)} Turbo cache cục bộ cho lần mở sau.`;
+    }
+    await initializeCacheStatus(false);
+  } catch (error) {
+    console.info("Không thể lưu Turbo cache", error);
+    if (activeFileKey === key) {
+      ui.cacheStatus.textContent = "Không thể lưu Turbo cache (có thể do giới hạn dung lượng); mô hình hiện tại vẫn hoạt động.";
+    }
+  }
+}
+
+async function clearTurboCache() {
+  cacheEpoch += 1;
+  ui.clearCache.disabled = true;
+  try {
+    const db = await openCacheDatabase();
+    await idbRequest(db, "readwrite", (store) => store.clear());
+    db.close();
+    ui.cacheStatus.textContent = "Đã xóa toàn bộ Turbo cache trên thiết bị này.";
+    await initializeCacheStatus(false);
+  } catch (error) {
+    showError(`Không thể xóa Turbo cache. ${error?.message ?? error}`);
+  } finally {
+    ui.clearCache.disabled = false;
+  }
+}
+
+async function deleteCachedRecord(key) {
+  const db = await openCacheDatabase();
+  await idbRequest(db, "readwrite", (store) => store.delete(key));
+  db.close();
+}
+
+function idbRequest(db, mode, operation) {
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(CACHE_STORE_NAME, mode);
+    const request = operation(transaction.objectStore(CACHE_STORE_NAME));
+    request.addEventListener("success", () => resolve(request.result));
+    request.addEventListener("error", () => reject(request.error));
+    transaction.addEventListener("abort", () => reject(transaction.error));
+  });
+}
+
+async function initializeCacheStatus(replaceMessage = true) {
+  if (!navigator.storage?.estimate) {
+    if (replaceMessage) ui.cacheStatus.textContent = "Turbo cache dùng IndexedDB cục bộ khi trình duyệt hỗ trợ.";
+    return;
+  }
+  try {
+    const { usage = 0, quota = 0 } = await navigator.storage.estimate();
+    ui.clearCache.title = `Bộ nhớ trình duyệt đang dùng ${formatBytes(usage)} / ${formatBytes(quota)}`;
+    if (replaceMessage) {
+      ui.cacheStatus.textContent = `Turbo cache cục bộ · đang dùng ${formatBytes(usage)} / ${formatBytes(quota)}`;
+    }
+  } catch {
+    if (replaceMessage) ui.cacheStatus.textContent = "Turbo cache dùng IndexedDB cục bộ.";
+  }
+}
+
+function estimatePayloadBytes(payload) {
+  let total = 0;
+  const add = (value) => {
+    if (value?.byteLength) total += value.byteLength;
+  };
+  add(payload.geometryIndices);
+  add(payload.expressIDs);
+  add(payload.matrices);
+  add(payload.colors);
+  for (const geometry of payload.geometries ?? []) {
+    add(geometry.positions);
+    add(geometry.normals);
+    add(geometry.indices);
+  }
+  return total;
+}
+
+function yieldToBrowser() {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
 }
 
 function setViewControlsEnabled(enabled) {
@@ -553,28 +920,41 @@ function showLoading(title, detail) {
   ui.loadingTitle.textContent = title;
   ui.loadingDetail.textContent = detail;
 }
-function hideLoading() { ui.loading.hidden = true; }
+
+function hideLoading() {
+  ui.loading.hidden = true;
+}
+
 function showUploadPanel() {
   hideError();
   ui.dropZone.hidden = false;
   ui.openFile.setAttribute("aria-expanded", "true");
   requestAnimationFrame(() => ui.openFileEmpty.focus());
 }
+
 function hideUploadPanel(restoreFocus = false) {
   ui.dropZone.hidden = true;
   ui.dropZone.classList.remove("is-dragging");
   ui.openFile.setAttribute("aria-expanded", "false");
   if (restoreFocus) ui.openFile.focus();
 }
+
 function showError(message) {
   ui.viewerMessage.textContent = message;
   ui.viewerMessage.hidden = false;
 }
-function hideError() { ui.viewerMessage.hidden = true; }
-function setFooter(message) { ui.footerStatus.textContent = message; }
+
+function hideError() {
+  ui.viewerMessage.hidden = true;
+}
+
+function setFooter(message) {
+  ui.footerStatus.textContent = message;
+}
+
 function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return "0 B";
-  const units = ["B", "KB", "MB", "GB"];
+  const units = ["B", "KB", "MB", "GB", "TB"];
   const index = Math.min(Math.floor(Math.log(bytes) / Math.log(1024)), units.length - 1);
   return `${(bytes / 1024 ** index).toLocaleString("vi-VN", { maximumFractionDigits: 2 })} ${units[index]}`;
 }
