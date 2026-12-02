@@ -3,9 +3,9 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <meta name="description" content="IFC Viewer V1.0 — xem mô hình IFC trực tiếp trong trình duyệt." />
+  <meta name="description" content="IFC Viewer V1.0.1 — xem mô hình IFC trực tiếp trong trình duyệt." />
   <meta name="theme-color" content="#07111f" />
-  <title>IFC Viewer V1.0</title>
+  <title>IFC Viewer V1.0.1</title>
   <link rel="stylesheet" href="./styles.css" />
   <script type="importmap">
     {
@@ -24,7 +24,7 @@
         <div class="brand-mark" aria-hidden="true">IFC</div>
         <div>
           <h1>IFC Viewer</h1>
-          <span>V1.0 · Browser BIM workspace</span>
+          <span>V1.0.1 · Browser BIM workspace</span>
         </div>
       </div>
 
@@ -34,7 +34,7 @@
           <span>Đang khởi tạo IFC Engine</span>
         </div>
         <input id="file-input" type="file" accept=".ifc" hidden />
-        <button id="open-file" class="button button-primary" type="button">
+        <button id="open-file" class="button button-primary" type="button" aria-controls="drop-zone" aria-expanded="false">
           <span aria-hidden="true">＋</span> Mở tệp IFC
         </button>
       </div>
@@ -95,10 +95,11 @@
       </aside>
 
       <section id="viewport" class="viewport" aria-label="Khung xem mô hình IFC 3D">
-        <div id="drop-zone" class="drop-zone">
+        <div id="drop-zone" class="drop-zone" role="dialog" aria-modal="true" aria-labelledby="upload-title" hidden>
           <div class="drop-card">
+            <button id="close-upload" class="upload-close" type="button" aria-label="Đóng mục tải tệp" title="Đóng">×</button>
             <div class="drop-icon" aria-hidden="true">⬡</div>
-            <h2>Thả tệp IFC vào đây</h2>
+            <h2 id="upload-title">Thả tệp IFC vào đây</h2>
             <p>hoặc chọn “Mở tệp IFC” để bắt đầu</p>
             <button id="open-file-empty" class="button button-secondary" type="button">Chọn tệp từ máy</button>
             <small>Hỗ trợ IFC2X3, IFC4 và IFC4X3 tùy nội dung mô hình</small>
@@ -143,7 +144,7 @@
 
     <footer class="statusbar">
       <span id="footer-status">Sẵn sàng</span>
-      <span>IFC Viewer V1.0.0</span>
+      <span>IFC Viewer V1.0.1</span>
     </footer>
   </div>
 

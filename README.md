@@ -1,4 +1,4 @@
-# IFC Viewer V1.0.0
+# IFC Viewer V1.0.1
 
 Web App tĩnh để tải và xem mô hình IFC trực tiếp trong trình duyệt. V1.0 tập trung vào một luồng ổn định: **mở IFC → xem 3D → chọn cấu kiện → đọc thuộc tính**.
 
@@ -12,6 +12,7 @@ Web App tĩnh để tải và xem mô hình IFC trực tiếp trong trình duy�
 - Hiển thị tên tệp, dung lượng, số đối tượng và số mesh.
 - Responsive cho desktop, tablet và màn hình nhỏ.
 - Không tải tệp IFC lên máy chủ ứng dụng; dữ liệu được xử lý trong trình duyệt.
+- Mục tải tệp chỉ hiện khi nhấn **Mở tệp IFC** và tự ẩn sau khi mô hình tải thành công.
 
 ## Công nghệ và phiên bản đã ghim
 
@@ -27,7 +28,7 @@ Web App tĩnh để tải và xem mô hình IFC trực tiếp trong trình duy�
 Không mở trực tiếp bằng `file://`, vì ES Modules và WASM cần HTTP.
 
 ```bash
-cd IFC-Viewer-v1.0.0
+cd IFC-Viewer-v1.0.1
 python3 -m http.server 8080
 ```
 
@@ -38,12 +39,12 @@ Sau đó mở `http://localhost:8080`.
 ```bash
 git init
 git add .
-git commit -m "feat: release IFC Viewer v1.0.0"
+git commit -m "fix: release IFC Viewer v1.0.1"
 git branch -M main
 git remote add origin https://github.com/<OWNER>/<REPOSITORY>.git
 git push -u origin main
-git tag -a v1.0.0 -m "IFC Viewer v1.0.0"
-git push origin v1.0.0
+git tag -a v1.0.1 -m "IFC Viewer v1.0.1"
+git push origin v1.0.1
 ```
 
 Trong repository:
@@ -55,7 +56,7 @@ Trong repository:
 ## Cấu trúc
 
 ```text
-IFC-Viewer-v1.0.0/
+IFC-Viewer-v1.0.1/
 ├── .github/workflows/pages.yml
 ├── src/app.js
 ├── index.html
