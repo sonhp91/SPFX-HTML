@@ -1,0 +1,190 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>Kho lạnh 2–8 °C – Mô hình MEP 3D</title>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;600;700&display=swap" rel="stylesheet">
+<style>
+:root{--bg:#e6f0f5;--panel:#fbfdfeee;--ink:#0f2f3d;--mut:#48687a;--line:#b7cfdb;--acc:#0b7aa0;--ok:#118a5c;--bad:#c93a2e;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media (prefers-color-scheme:dark){:root:not([data-theme="light"]){--bg:#0c1b25;--panel:#12283555;--ink:#e3f1f8;--mut:#93b1c1;--line:#27465a;--acc:#4cc2ea;--ok:#43d19a;--bad:#ff7a6b}}
+:root[data-theme="dark"]{--bg:#0c1b25;--panel:#12283555;--ink:#e3f1f8;--mut:#93b1c1;--line:#27465a;--acc:#4cc2ea;--ok:#43d19a;--bad:#ff7a6b}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:400 14px/1.5 "Be Vietnam Pro",system-ui,sans-serif;overflow:hidden}
+#cv{position:fixed;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab}
+#panel,#hud{position:fixed;background:var(--panel);backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);border:1px solid var(--line);border-radius:10px}
+#panel{left:12px;top:calc(12px + env(safe-area-inset-top,0px));bottom:calc(12px + env(safe-area-inset-bottom,0px));width:300px;overflow:auto;padding:16px}
+#hud{right:12px;top:calc(12px + env(safe-area-inset-top,0px));padding:12px 14px;min-width:190px}
+h1{font-size:1.3rem;line-height:1.2;margin:0 0 2px;font-weight:700}
+h2{font-size:.9rem;margin:18px 0 6px;font-weight:700}
+.sub{margin:0;color:var(--mut);font-size:.8rem}
+label{display:flex;align-items:center;gap:9px;padding:5px 0;cursor:pointer}
+label i{width:12px;height:12px;border-radius:3px;flex:none}
+input[type=checkbox]{accent-color:var(--acc);width:16px;height:16px;margin:0}
+button{font:inherit;font-size:.82rem;color:var(--ink);background:transparent;border:1px solid var(--line);border-radius:7px;padding:6px 10px;margin:0 6px 6px 0;cursor:pointer}
+button:hover{border-color:var(--acc)}
+:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+dl{margin:0;font-size:.8rem}dt{color:var(--mut);margin-top:6px}dd{margin:0}
+#tv{font-size:2rem;font-weight:700;line-height:1;font-variant-numeric:tabular-nums}
+#st{font-size:.8rem;font-weight:600}
+#sl{margin:8px 0 0;padding:0;list-style:none;font-size:.75rem;color:var(--mut);font-variant-numeric:tabular-nums}
+#sl li{display:flex;justify-content:space-between;gap:12px}
+.hint{font-size:.75rem;color:var(--mut);margin-top:12px}
+@media (max-width:720px){
+#panel{left:8px;right:8px;top:auto;width:auto;max-height:42%;bottom:calc(8px + env(safe-area-inset-bottom,0px))}
+#hud{right:8px;top:calc(8px + env(safe-area-inset-top,0px));min-width:0}#sl{display:none}
+}
+</style>
+</head>
+<body>
+<canvas id="cv" aria-label="Mô hình 3D kho lạnh"></canvas>
+<aside id="panel">
+<h1>Kho lạnh 2–8 °C</h1>
+<p class="sub">Mô hình MEP 3D, kho 30 × 18 × 8 m</p>
+<h2>Hệ thống</h2><div id="layers"></div>
+<h2>Góc nhìn</h2><div id="views"></div>
+<h2>Thông số giả định</h2>
+<dl>
+<dt>Kích thước</dt><dd>30 × 18 × 8 m, 540 m², 4.320 m³</dd>
+<dt>Nhiệt độ, độ ẩm</dt><dd>Đặt 5 °C, cho phép 2–8 °C, RH 60–80 %</dd>
+<dt>Vách và mái</dt><dd>Panel PIR dày 100 mm</dd>
+<dt>Lạnh</dt><dd>6 dàn lạnh treo trần, 3 máy nén, giàn ngưng đặt trên mái phòng máy, môi chất R449A. Tải lạnh sơ bộ khoảng 60–80 kW, cần tính chi tiết.</dd>
+<dt>Chứa hàng</dt><dd>Kệ pallet 3 dãy × 5 nhịp × 3 tầng, 90 pallet</dd>
+<dt>PCCC</dt><dd>Sprinkler ống khô (tránh đóng băng ở 2 °C), bể và bơm ngoài kho</dd>
+<dt>Chống thất thoát lạnh</dt><dd>Phòng đệm, cửa dock, màn khí, rèm nhựa, khử ẩm</dd>
+<dt>Giám sát</dt><dd>8 cảm biến nhiệt độ, tủ BMS, cảnh báo ngoài dải</dd>
+</dl>
+<p class="hint">Kéo chuột để xoay, Shift hoặc chuột phải để dịch chuyển, cuộn để phóng to. Trên điện thoại: một ngón xoay, hai ngón thu phóng.</p>
+</aside>
+<div id="hud" role="status"><div style="font-size:.75rem;color:var(--mut)">Nhiệt độ trung bình (mô phỏng)</div><div id="tv">5.0 °C</div><div id="st"></div><ul id="sl"></ul></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const T=THREE,S=new T.Scene(),G={},MC={};
+const css=n=>getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+const M=(c,o={})=>{const k=c+JSON.stringify(o);return MC[k]||(MC[k]=new T.MeshStandardMaterial(Object.assign({color:c,roughness:.55,metalness:.25},o)))};
+const L=n=>G[n]||(G[n]=new T.Group(),S.add(G[n]),G[n]);
+const box=(g,w,h,d,x,y,z,c,o)=>{const m=new T.Mesh(new T.BoxGeometry(w,h,d),M(c,o));m.position.set(x,y,z);L(g).add(m);return m};
+const seg=(g,a,b,r,c)=>{a=new T.Vector3(...a);b=new T.Vector3(...b);const d=b.clone().sub(a),n=d.length();if(n<1e-4)return;const m=new T.Mesh(new T.CylinderGeometry(r,r,n,10),M(c));m.position.copy(a).add(b).multiplyScalar(.5);m.quaternion.setFromUnitVectors(new T.Vector3(0,1,0),d.normalize());L(g).add(m)};
+const pipe=(g,p,r,c)=>{for(let i=0;i<p.length-1;i++)seg(g,p[i],p[i+1],r,c);for(let i=1;i<p.length-1;i++){const s=new T.Mesh(new T.SphereGeometry(r*1.02,10,8),M(c));s.position.set(...p[i]);L(g).add(s)}};
+const fans=[];
+const fan=(g,x,y,z,r)=>{const f=new T.Group();for(let i=0;i<2;i++){const b=new T.Mesh(new T.BoxGeometry(r*2,.05,r*.3),M('#22404f'));b.rotation.y=i*Math.PI/2;f.add(b)}f.position.set(x,y,z);L(g).add(f);fans.push(f)};
+const GL={color:'#bfe3f2',opacity:.2,transparent:true,depthWrite:false,roughness:.2,metalness:0};
+
+/* Vỏ kho */
+const E=(w,h,d,x,y,z)=>box('envelope',w,h,d,x,y,z,'#bfe3f2',GL);
+E(30.3,8,.15,0,4,9);E(30.3,8,.15,0,4,-9);E(.15,8,18,-15,4,0);E(.15,8,18,15,4,0);E(30.3,.15,18.3,0,8.075,0);
+E(8,4.5,.15,19,2.25,-9);E(8,4.5,.15,19,2.25,0);E(.15,4.5,9,23,2.25,-4.5);E(8,.15,9,19,4.5,-4.5);
+E(8,4.5,.15,19,2.25,9);E(.15,4.5,9,23,2.25,4.5);E(8,.15,9,19,4.5,4.5);
+E(4,3.8,.15,-17,1.9,4);E(4,3.8,.15,-17,1.9,-4);E(4,.15,8,-17,3.8,0);
+box('base',31,.3,19,0,-.15,0,'#8d9ea8');box('base',8.5,.3,18.5,19,-.15,0,'#8d9ea8');box('base',4.5,.3,8.5,-17,-.15,0,'#8d9ea8');
+
+/* Kệ và pallet */
+[-5,0,5].forEach(z=>{
+ for(let i=0;i<6;i++)[-.55,.55].forEach(o=>box('rack',.12,6.2,.12,-12+4*i,3.1,z+o,'#2b5d9e'));
+ for(let i=0;i<5;i++)[.2,2.3,4.4].forEach((y,l)=>{
+  [-.55,.55].forEach(o=>box('rack',3.9,.15,.1,-10+4*i,y,z+o,'#e87b2f'));
+  [-.9,.9].forEach((o,k)=>box('rack',1.6,1.4,1,-10+4*i+o,y+.85,z,(i+l+k)%3?'#c9a26b':'#8fbfdc'));
+ });
+});
+
+/* Lạnh */
+const SU='#4aa3e0',LI='#f28c28',HG='#a45bd6';
+[-9,0,9].forEach(x=>[-2.5,2.5].forEach(z=>{
+ box('refr',3.2,.9,1.2,x,6.7,z,'#dbe9f0');
+ fan('refr',x-.8,6.2,z,.45);fan('refr',x+.8,6.2,z,.45);
+ pipe('refr',[[x-.5,7.75,-8.5],[x-.5,7.75,z],[x-.5,7.15,z]],.1,SU);
+ pipe('refr',[[x+.5,7.4,-8.2],[x+.5,7.4,z],[x+.5,7.15,z]],.05,LI);
+ seg('drain',[x-1.3,6.4,z],[x-1.3,.15,z],.05,'#2fa87a');
+ pipe('elec',[[x+1.3,7.2,8.6],[x+1.3,7.3,8.6],[x+1.3,7.3,z],[x+1.3,6.95,z]],.03,'#f2c230');
+}));
+pipe('refr',[[-9.5,7.75,-8.5],[15.6,7.75,-8.5],[15.6,1.6,-8.5],[22,1.6,-8.5]],.13,SU);
+[17.5,19.5,21.5].forEach(cx=>{
+ box('refr',1.6,1.2,1,cx,.6,-6.5,'#1f6fb2');
+ pipe('refr',[[cx,1.6,-8.5],[cx,1.6,-6.5],[cx,1.2,-6.5]],.08,SU);
+ seg('refr',[cx+.5,1.2,-6.5],[cx+.5,3.2,-6.5],.06,HG);
+});
+pipe('refr',[[18,3.2,-6.5],[22,3.2,-6.5],[22,3.2,-4.5],[22,4.75,-4.5]],.07,HG);
+box('refr',6,1.1,3,19,5.3,-4.5,'#9db3bf');
+[17.2,19,20.8].forEach(x=>fan('refr',x,5.9,-4.5,.8));
+seg('refr',[17,.9,-2],[21.5,.9,-2],.5,'#9fb4c0');
+pipe('refr',[[16.2,4.75,-4.5],[16.2,1.5,-4.5],[16.2,1.5,-2],[16.8,.9,-2]],.06,LI);
+pipe('refr',[[18,.9,-2],[18,2.4,-2],[15.9,2.4,-2],[15.9,2.4,-8.2],[15.9,7.4,-8.2],[-8.5,7.4,-8.2]],.06,LI);
+
+/* Điện và chiếu sáng */
+box('elec',30.5,.1,.5,1.25,7.2,8.6,'#d9b43a');box('elec',.5,4,.1,16.5,5.2,8.6,'#d9b43a');box('elec',6,.1,.5,19.5,3.2,8.6,'#d9b43a');
+box('elec',2.6,2.2,.6,22,1.1,8.3,'#6b7c86');box('elec',3,2.2,.6,19,1.1,8.3,'#6b7c86');
+seg('elec',[22,2.2,8.3],[22,3.2,8.6],.03,'#f2c230');seg('elec',[19,2.2,8.3],[19,3.2,8.6],.03,'#f2c230');
+[-6.5,-2.5,2.5,6.5].forEach(x=>[-6.8,-1.3,1.3,6.8].forEach(z=>box('elec',1.2,.08,.2,x,7,z,'#ffffff',{emissive:'#fff6d0',emissiveIntensity:.9})));
+
+/* PCCC */
+box('fire',2.8,3.2,2.8,-19,1.6,6.5,'#c9463b');box('fire',1.6,1,1,-16.8,.5,6.5,'#b03a30');
+pipe('fire',[[-16.8,.5,6.5],[-14.4,.5,6.5],[-14.4,7.85,6.5],[-14.4,7.85,7.9],[12,7.85,7.9]],.1,'#e0453a');
+[-12,-4.5,4.5,12].forEach(x=>{
+ seg('fire',[x,7.85,7.9],[x,7.85,-6.5],.06,'#e0453a');
+ [6,3,0,-3,-6].forEach(z=>{seg('fire',[x,7.85,z],[x,7.7,z],.03,'#e0453a');const h=new T.Mesh(new T.ConeGeometry(.1,.25,8),M('#e0453a'));h.rotation.x=Math.PI;h.position.set(x,7.6,z);L('fire').add(h)});
+});
+
+/* Thoát nước ngưng */
+[-2.5,2.5].forEach(z=>{pipe('drain',[[-10.3,.15,z],[14.5,.15,z]],.06,'#2fa87a');box('drain',.5,.15,.5,14.7,.08,z,'#2fa87a')});
+
+/* Cửa, chắn gió, khử ẩm, cân bằng áp */
+box('air',.15,3.4,3.2,-14.85,1.7,0,'#9aa9b2');box('air',.15,3.4,3.2,-19,1.7,0,'#7c8a93');
+box('air',.4,.3,3.2,-14.6,3.7,0,'#2fa4d9');
+box('air',.05,3.2,2.8,-15.3,1.6,0,'#bfe6f5',{transparent:true,opacity:.45,depthWrite:false});
+box('air',3,.8,1.2,-17,4.25,0,'#3a9ad9');seg('air',[-17,3.7,0],[-17,3.85,0],.25,'#3a9ad9');
+box('air',.8,.5,.8,-5,8.4,0,'#3a9ad9');
+
+/* BMS */
+box('bms',1,1.8,.5,16.5,.9,8.3,'#7a5fc8');
+const SN=[['Dãy A giữa',-6,1.6,-2.5,4.6],['Dãy B giữa',4,1.6,-2.5,4.9],['Cuối kho',12,1.6,-2.5,5.4],['Dãy C đầu',-6,1.6,2.5,4.4],['Dãy C giữa',4,1.6,2.5,5.0],['Dãy C cuối',12,1.6,2.5,5.7],['Gần cửa dock',-13.5,2.5,0,6.6],['Sát trần',0,6,7.5,5.9]]
+ .map(s=>{const m=new T.Mesh(new T.SphereGeometry(.22,14,10),new T.MeshBasicMaterial({color:'#43d19a'}));m.position.set(s[1],s[2],s[3]);L('bms').add(m);return{n:s[0],b:s[4],m}});
+
+/* Cảnh, camera, điều khiển */
+S.add(new T.HemisphereLight(0xffffff,0x7f98a6,.9));
+const dl=new T.DirectionalLight(0xffffff,.7);dl.position.set(20,35,15);S.add(dl);
+const cv=document.getElementById('cv'),R=new T.WebGLRenderer({canvas:cv,antialias:true});
+R.setPixelRatio(Math.min(devicePixelRatio,2));
+const cam=new T.PerspectiveCamera(45,1,.5,400);
+const setBg=()=>S.background=new T.Color(css('--bg'));setBg();
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change',setBg);
+const C={t:new T.Vector3(2,2.5,0),r:52,th:-.7,ph:1},Z={t:new T.Vector3(2,2.5,0),r:52,th:-.7,ph:1};
+const V={iso:[[2,2.5,0],52,-.7,1],top:[2,0,0],plan:0};
+const views={'Tổng thể':[[2,2.5,0],52,-.7,1],'Mặt bằng':[[2,0,0],48,0,.08],'Phòng máy':[[19,2.5,-3],26,-.9,1.1],'Trong kho':[[0,3,0],24,.5,1.35]};
+const vb=document.getElementById('views');
+Object.keys(views).forEach(k=>{const b=document.createElement('button');b.textContent=k;b.onclick=()=>{const v=views[k];Z.t.set(...v[0]);Z.r=v[1];Z.th=v[2];Z.ph=v[3]};vb.appendChild(b)});
+const LY=[['envelope','Vỏ kho và mái PIR','#7fc4de'],['rack','Kệ và pallet','#e87b2f'],['refr','Lạnh: dàn, máy nén, ống gas','#f28c28'],['elec','Điện và chiếu sáng','#f2c230'],['fire','PCCC sprinkler','#e0453a'],['drain','Thoát nước ngưng','#2fa87a'],['air','Cửa, màn khí, khử ẩm, cân bằng áp','#2fa4d9'],['bms','BMS, cảm biến nhiệt','#8f6ad6']];
+const ly=document.getElementById('layers');
+LY.forEach(([id,t,c])=>{const l=document.createElement('label');l.innerHTML='<input type="checkbox" checked><i style="background:'+c+'"></i>'+t;l.firstChild.onchange=e=>L(id).visible=e.target.checked;ly.appendChild(l)});
+const cl=(v,a,b)=>Math.min(b,Math.max(a,v));
+const P=new Map();
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);P.set(e.pointerId,e)});
+cv.addEventListener('pointermove',e=>{const o=P.get(e.pointerId);if(!o)return;
+ if(P.size==2){const[a,b]=[...P.values()],d0=Math.hypot(a.clientX-b.clientX,a.clientY-b.clientY);P.set(e.pointerId,e);const[c,d]=[...P.values()],d1=Math.hypot(c.clientX-d.clientX,c.clientY-d.clientY);if(d1>0)Z.r=cl(Z.r*d0/d1,10,110)}
+ else{const dx=e.clientX-o.clientX,dy=e.clientY-o.clientY;P.set(e.pointerId,e);
+  if(e.shiftKey||e.buttons==2){const k=Z.r*.0015;Z.t.x-=dx*k*Math.cos(Z.th);Z.t.z+=dx*k*Math.sin(Z.th);Z.t.y=cl(Z.t.y+dy*k,0,8)}
+  else{Z.th-=dx*.006;Z.ph=cl(Z.ph-dy*.006,.08,1.5)}}});
+['pointerup','pointercancel'].forEach(n=>cv.addEventListener(n,e=>P.delete(e.pointerId)));
+cv.addEventListener('wheel',e=>{e.preventDefault();Z.r=cl(Z.r*(1+e.deltaY*.001),10,110)},{passive:false});
+cv.addEventListener('contextmenu',e=>e.preventDefault());
+const rs=()=>{R.setSize(innerWidth,innerHeight,false);cam.aspect=innerWidth/innerHeight;cam.updateProjectionMatrix()};
+addEventListener('resize',rs);rs();
+
+const RM=matchMedia('(prefers-reduced-motion: reduce)').matches;
+const tv=document.getElementById('tv'),st=document.getElementById('st'),sl=document.getElementById('sl');
+let lastU=0;
+function loop(now){
+ const k=.09;C.t.lerp(Z.t,k);C.r+=(Z.r-C.r)*k;C.th+=(Z.th-C.th)*k;C.ph+=(Z.ph-C.ph)*k;
+ const s=Math.sin(C.ph);cam.position.set(C.t.x+C.r*s*Math.sin(C.th),C.t.y+C.r*Math.cos(C.ph),C.t.z+C.r*s*Math.cos(C.th));cam.lookAt(C.t);
+ if(!RM)fans.forEach(f=>f.rotation.y+=.25);
+ if(now-lastU>1000){lastU=now;let sum=0,bad=0,h='';
+  SN.forEach((s,i)=>{const v=s.b+.6*Math.sin(now/5000+i*1.7)+.2*Math.sin(now/900+i);sum+=v;const out=v<2||v>8;if(out)bad++;
+   s.m.material.color.setHSL(out?0:(200-(v-2)/6*170)/360,.8,.5);h+='<li><span>'+s.n+'</span><span>'+v.toFixed(1)+' °C</span></li>'});
+  const a=sum/SN.length;tv.textContent=a.toFixed(1)+' °C';sl.innerHTML=h;
+  st.textContent=bad?'Có điểm ngoài dải 2–8 °C':'Trong dải 2–8 °C';st.style.color=bad?'var(--bad)':'var(--ok)'}
+ R.render(S,cam);requestAnimationFrame(loop);
+}
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
