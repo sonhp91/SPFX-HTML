@@ -1,47 +1,20 @@
-# QA — IFC Viewer V1.1.0
+# QA — IFC Viewer V1.1.1 Initialization Patch
 
-Ngày kiểm tra: 2026-12-02
+## Kiểm tra đã thực hiện
 
-## Kiểm tra tự động/thực hiện trong gói phát hành
+- Tái hiện lỗi trên `ifc.worker.js` gốc bằng mô phỏng ES module: tiến trình kết thúc với `ReferenceError: Cannot access 'initializationPromise' before initialization`.
+- Kiểm tra cú pháp cả hai tệp bằng `node --check`.
+- Phân tích cú pháp ECMAScript module của cả hai tệp bằng Acorn (`ecmaVersion: latest`, `sourceType: module`).
+- Mô phỏng khởi động Worker với `IfcAPI.Init()` thành công: Worker phát đúng một thông điệp `READY` và không phát `ERROR`.
+- Mô phỏng khởi tạo `app.js` với DOM, Three.js, OrbitControls và Worker tối giản: bootstrap hoàn tất và footer chuyển sang “Turbo IFC Engine sẵn sàng”.
+- Mô phỏng lần khởi tạo đầu thất bại, lần thứ hai thành công: trạng thái được đặt lại, Worker thử lại, phát `READY` và xử lý lệnh `CLOSE` thành công.
+- Kiểm tra không còn tham chiếu cũ tới `rejectWorkerReady`.
+- Kiểm tra thứ tự khai báo: `initializationPromise` được khởi tạo trước lời gọi `initialize()`.
 
-- `src/app.js` và `src/ifc.worker.js` vượt qua `node --check`.
-- `index.html` được HTML parser phân tích thành công.
-- DOM có đủ các điểm móc của viewer, thống kê hiệu năng, cache, loading và bảng thuộc tính.
-- Import Map ghim Three.js `0.186.1`; Worker ghim web-ifc `0.0.77` và cùng đường dẫn WASM.
-- Máy chủ HTTP cục bộ trả HTTP 200 cho `/`, `/styles.css`, `/src/app.js`, `/src/ifc.worker.js` và workflow Pages.
-- ZIP chứa đúng một thư mục gốc `IFC-Viewer-v1.1.0/` và đủ tệp phát hành.
-- Không còn `TODO`, `FIXME` hoặc `debugger` trong source phát hành.
+## Kết quả
 
-## Kiểm tra logic quan trọng
+Tất cả kiểm tra tĩnh và kiểm tra mô phỏng khởi tạo đều đạt.
 
-- Dữ liệu hình học từ Worker dùng transferables thay vì clone các buffer lớn.
-- Worker đóng model trước khi mở model khác.
-- Hình học lặp lại được đóng gói một lần và tái sử dụng bởi `InstancedMesh`.
-- Express ID được lưu theo instance để raycast vẫn chọn đúng cấu kiện.
-- Highlight dùng overlay, không clone toàn bộ geometry.
-- Cache có version format, thời hạn 30 ngày, giới hạn 512 MB/model và kiểm tra quota.
-- Cache lỗi hoặc thiếu quota không làm hỏng luồng mở IFC.
-- Mô hình từ cache vẫn đọc thuộc tính bằng lazy-open của IFC nguồn.
-- Renderer không chạy liên tục khi camera đứng yên.
-- Overlay upload vẫn ẩn mặc định và hỗ trợ đóng bằng nút ×/Esc.
+## Giới hạn
 
-## Smoke test bắt buộc trên trình duyệt
-
-1. Mở GitHub Pages và xác nhận **Turbo IFC Engine sẵn sàng**.
-2. Mở một IFC nhỏ; xác nhận mô hình xuất hiện, số mesh và draw calls lớn hơn 0.
-3. Xác nhận draw calls nhỏ hơn hoặc bằng mesh gốc.
-4. Orbit/pan/zoom; kiểm tra fit, isometric, top view và lưới.
-5. Chọn cấu kiện; xác nhận highlight, Express ID, IFC type và thuộc tính.
-6. Reload trang, mở lại đúng tệp; xác nhận **Nguồn tải: Turbo cache**.
-7. Ở lần mở từ cache, chọn cấu kiện đầu tiên và xác nhận thuộc tính được tải theo nhu cầu.
-8. Nhấn **Xóa cache**, reload và xác nhận tệp được xử lý lại.
-9. Thử một mô hình lớn; xác nhận giao diện vẫn phản hồi khi Worker đang phân tích.
-10. Mở DevTools → Performance/Memory để so sánh với V1.0.1 trên cùng tệp, trình duyệt và thiết bị.
-
-## Giới hạn môi trường kiểm tra
-
-Môi trường đóng gói không có browser runtime được bảo đảm truy cập CDN/WASM. Vì vậy không thể xác nhận thời gian parse thực tế, GPU instancing, IndexedDB quota và raycast trên tệp IFC thật trong môi trường này. Các mục đó cần smoke-test sau triển khai hoặc trên máy có quyền truy cập `cdn.jsdelivr.net`.
-
-## Mẫu benchmark đề xuất
-
-Ghi cho mỗi tệp: dung lượng IFC, số đối tượng, mesh gốc, draw calls, thời gian lần đầu, thời gian cache-hit, peak JS heap, GPU/device, trình duyệt và phiên bản. Chỉ so sánh V1.0.1/V1.1.0 khi dùng cùng tệp và cùng máy.
+Gói đầu vào chỉ gồm `app.js`, `ifc.worker.js` và ảnh lỗi; không có toàn bộ `index.html`, import map, CSS hoặc tệp IFC mẫu. Vì vậy chưa thực hiện được smoke test trình duyệt đầy đủ với WebGL, CDN, WASM và mô hình IFC thật. Sau khi triển khai, cần kiểm tra trên GitHub Pages bằng cùng URL CDN và một tệp IFC thực tế.
