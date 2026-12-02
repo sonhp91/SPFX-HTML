@@ -4,9 +4,10 @@ const WASM_PATH = "https://cdn.jsdelivr.net/npm/web-ifc@0.0.77/";
 
 let ifcApi = null;
 let modelID = null;
+let initializationPromise = null;
 
-initialize().catch(() => {
-  // The initialization error is reported to the main thread by initialize().
+initialize().catch((error) => {
+  postFailure(null, error);
 });
 
 self.addEventListener("message", async (event) => {
@@ -44,19 +45,21 @@ self.addEventListener("message", async (event) => {
   }
 });
 
-let initializationPromise;
 function initialize() {
   if (initializationPromise) return initializationPromise;
+
   initializationPromise = (async () => {
-    ifcApi = new WebIFC.IfcAPI();
-    ifcApi.SetWasmPath(WASM_PATH);
-    await ifcApi.Init();
+    const api = new WebIFC.IfcAPI();
+    api.SetWasmPath(WASM_PATH);
+    await api.Init();
+    ifcApi = api;
     self.postMessage({ type: "READY" });
   })().catch((error) => {
+    ifcApi = null;
     initializationPromise = null;
-    postFailure(null, error);
     throw error;
   });
+
   return initializationPromise;
 }
 

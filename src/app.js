@@ -7,6 +7,7 @@ const CACHE_FORMAT = 2;
 const CACHE_MAX_MODEL_BYTES = 512 * 1024 * 1024;
 const CACHE_MAX_AGE_MS = 30 * 24 * 60 * 60 * 1000;
 const MAX_PROPERTY_ROWS = 350;
+const WORKER_INIT_TIMEOUT_MS = 45_000;
 
 const ui = {
   viewport: document.querySelector("#viewport"),
@@ -52,7 +53,6 @@ let selectionRoot;
 let selectionMaterial;
 let worker;
 let workerReadyPromise;
-let rejectWorkerReady;
 let requestCounter = 0;
 let activeFile = null;
 let activeFileKey = null;
@@ -71,10 +71,34 @@ const raycaster = new THREE.Raycaster();
 const pointer = new THREE.Vector2();
 const tempMatrix = new THREE.Matrix4();
 
-initScene();
-bindEvents();
-initializeIfcWorker().catch((error) => console.error("Không thể khởi tạo IFC Worker", error));
-initializeCacheStatus().catch((error) => console.info("Không thể đọc trạng thái Turbo cache", error));
+bootstrap();
+
+function bootstrap() {
+  try {
+    validateUiBindings();
+    initScene();
+    bindEvents();
+  } catch (error) {
+    console.error("Không thể khởi tạo IFC Viewer", error);
+    if (ui.viewerMessage) {
+      ui.viewerMessage.textContent = `Không thể khởi tạo giao diện IFC Viewer. ${error?.message ?? error}`;
+      ui.viewerMessage.hidden = false;
+    }
+    return;
+  }
+
+  initializeCacheStatus().catch((error) => console.info("Không thể đọc trạng thái Turbo cache", error));
+  initializeIfcWorker().catch((error) => console.error("Không thể khởi tạo IFC Worker", error));
+}
+
+function validateUiBindings() {
+  const missing = Object.entries(ui)
+    .filter(([, element]) => !element)
+    .map(([name]) => name);
+  if (missing.length) {
+    throw new Error(`Thiếu phần tử giao diện bắt buộc: ${missing.join(", ")}`);
+  }
+}
 
 function initScene() {
   scene = new THREE.Scene();
@@ -146,8 +170,12 @@ function initScene() {
     polygonOffsetUnits: -1
   });
 
-  const resizeObserver = new ResizeObserver(resizeRenderer);
-  resizeObserver.observe(ui.viewport);
+  if ("ResizeObserver" in window) {
+    const resizeObserver = new ResizeObserver(resizeRenderer);
+    resizeObserver.observe(ui.viewport);
+  } else {
+    window.addEventListener("resize", resizeRenderer, { passive: true });
+  }
   resizeRenderer();
   requestRender(2);
 }
@@ -217,51 +245,93 @@ function bindEvents() {
 
 async function initializeIfcWorker() {
   if (workerReadyPromise) return workerReadyPromise;
-
-  workerReadyPromise = new Promise((resolve, reject) => {
-    rejectWorkerReady = reject;
-    try {
-      setEngineState("loading", "Đang khởi tạo Turbo IFC Engine");
-      worker = new Worker(new URL("./ifc.worker.js", import.meta.url), { type: "module" });
-      worker.addEventListener("message", (event) => handleWorkerMessage(event, resolve, reject));
-      worker.addEventListener("error", (event) => {
-        const error = new Error(event.message || "IFC Worker không thể khởi động.");
-        reject(error);
-        rejectAllWorkerRequests(error);
-        setEngineState("error", "Turbo IFC Engine lỗi");
-        showError(`Không thể khởi tạo bộ đọc IFC. Kiểm tra kết nối CDN. ${error.message}`);
-      });
-    } catch (error) {
-      reject(error);
-    }
-  });
-
-  try {
-    await workerReadyPromise;
-    setEngineState("ready", "Turbo IFC Engine sẵn sàng");
-    setFooter("Sẵn sàng mở tệp IFC · Web Worker + Turbo cache");
-  } catch (error) {
-    workerReadyPromise = null;
+  if (!("Worker" in window)) {
+    const error = new Error("Trình duyệt không hỗ trợ Web Worker.");
+    setEngineState("error", "Turbo IFC Engine không được hỗ trợ");
+    showError(error.message);
     throw error;
   }
-  return workerReadyPromise;
+
+  let resolveReady;
+  let rejectReady;
+  let initTimer = null;
+  let candidate = null;
+  let settled = false;
+
+  const readyPromise = new Promise((resolve, reject) => {
+    resolveReady = resolve;
+    rejectReady = reject;
+  });
+  workerReadyPromise = readyPromise;
+
+  const failWorker = (reason) => {
+    const error = reason instanceof Error ? reason : new Error(String(reason));
+    if (initTimer) clearTimeout(initTimer);
+    initTimer = null;
+
+    const failedWorker = candidate ?? worker;
+    candidate = null;
+    failedWorker?.terminate();
+    if (worker === failedWorker) worker = null;
+    if (workerReadyPromise === readyPromise) workerReadyPromise = null;
+
+    rejectAllWorkerRequests(error);
+    setEngineState("error", "Turbo IFC Engine lỗi");
+    showError(`Không thể khởi tạo bộ đọc IFC. Kiểm tra kết nối CDN. ${error.message}`);
+    if (!settled) {
+      settled = true;
+      rejectReady(error);
+    }
+  };
+
+  try {
+    setEngineState("loading", "Đang khởi tạo Turbo IFC Engine");
+    candidate = new Worker(new URL("./ifc.worker.js", import.meta.url), { type: "module" });
+    worker = candidate;
+
+    candidate.addEventListener("message", (event) => {
+      const message = event.data ?? {};
+      if (message.type === "READY") {
+        if (initTimer) clearTimeout(initTimer);
+        initTimer = null;
+        if (!settled) {
+          settled = true;
+          resolveReady();
+        }
+        return;
+      }
+      if (message.type === "ERROR" && !message.requestId) {
+        failWorker(new Error(message.message || "IFC Worker không thể khởi tạo."));
+        return;
+      }
+      handleWorkerMessage(event);
+    });
+
+    candidate.addEventListener("error", (event) => {
+      event.preventDefault?.();
+      failWorker(new Error(event.message || "IFC Worker không thể khởi động."));
+    });
+    candidate.addEventListener("messageerror", () => {
+      failWorker(new Error("Không thể giải mã dữ liệu trả về từ IFC Worker."));
+    });
+
+    initTimer = setTimeout(() => {
+      failWorker(new Error(`IFC Worker không phản hồi sau ${WORKER_INIT_TIMEOUT_MS / 1000} giây.`));
+    }, WORKER_INIT_TIMEOUT_MS);
+  } catch (error) {
+    failWorker(error);
+  }
+
+  await readyPromise;
+  setEngineState("ready", "Turbo IFC Engine sẵn sàng");
+  setFooter("Sẵn sàng mở tệp IFC · Web Worker + Turbo cache");
+  return readyPromise;
 }
 
-function handleWorkerMessage(event, resolveReady, rejectReady) {
+function handleWorkerMessage(event) {
   const message = event.data ?? {};
-  if (message.type === "READY") {
-    resolveReady();
-    return;
-  }
   if (message.type === "PROGRESS") {
     if (!ui.loading.hidden) showLoading(message.title, message.detail);
-    return;
-  }
-  if (message.type === "ERROR" && !message.requestId) {
-    const error = new Error(message.message || "IFC Worker gặp lỗi.");
-    rejectReady(error);
-    rejectWorkerReady?.(error);
-    rejectAllWorkerRequests(error);
     return;
   }
 
@@ -270,17 +340,27 @@ function handleWorkerMessage(event, resolveReady, rejectReady) {
   pendingWorkerRequests.delete(message.requestId);
   if (message.type === "ERROR") {
     pending.reject(new Error(message.message || "IFC Worker gặp lỗi."));
-  } else {
+  } else if (message.type === "RESULT") {
     pending.resolve(message.payload);
+  } else {
+    pending.reject(new Error(`Phản hồi IFC Worker không hợp lệ: ${message.type ?? "không xác định"}`));
   }
 }
 
 async function requestWorker(type, payload = {}, transferables = []) {
   await initializeIfcWorker();
+  const targetWorker = worker;
+  if (!targetWorker) throw new Error("IFC Worker chưa sẵn sàng.");
+
   const requestId = `request-${++requestCounter}`;
   return new Promise((resolve, reject) => {
     pendingWorkerRequests.set(requestId, { resolve, reject });
-    worker.postMessage({ requestId, type, payload }, transferables);
+    try {
+      targetWorker.postMessage({ requestId, type, payload }, transferables);
+    } catch (error) {
+      pendingWorkerRequests.delete(requestId);
+      reject(error);
+    }
   });
 }
 
