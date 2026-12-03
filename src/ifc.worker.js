@@ -6,8 +6,8 @@ let ifcApi = null;
 let modelID = null;
 let initializationPromise = null;
 
-initialize().catch((error) => {
-  postFailure(null, error);
+initialize().catch(() => {
+  // The initialization error is reported to the main thread by initialize().
 });
 
 self.addEventListener("message", async (event) => {
@@ -47,19 +47,17 @@ self.addEventListener("message", async (event) => {
 
 function initialize() {
   if (initializationPromise) return initializationPromise;
-
   initializationPromise = (async () => {
-    const api = new WebIFC.IfcAPI();
-    api.SetWasmPath(WASM_PATH);
-    await api.Init();
-    ifcApi = api;
+    const candidateApi = new WebIFC.IfcAPI();
+    candidateApi.SetWasmPath(WASM_PATH);
+    await candidateApi.Init();
+    ifcApi = candidateApi;
     self.postMessage({ type: "READY" });
   })().catch((error) => {
-    ifcApi = null;
     initializationPromise = null;
+    postFailure(null, error);
     throw error;
   });
-
   return initializationPromise;
 }
 
