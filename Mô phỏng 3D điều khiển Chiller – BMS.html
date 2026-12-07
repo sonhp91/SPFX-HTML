@@ -1,0 +1,217 @@
+<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"><title>Mô phỏng 3D điều khiển Chiller – BMS</title>
+<style>
+:root{--pn:#111b2e;--tx:#e6edf7;--mu:#8fa3bf;--ln:#243551;--cd:#16243d;--ok:#34d399;--wn:#fbbf24;--er:#f87171;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:light){:root:not([data-theme=dark]){--pn:#fff;--tx:#14213a;--mu:#51627f;--ln:#c9d4e5;--cd:#eef3fa;--ok:#0a8f62;--wn:#b45309;--er:#c0392b}}
+:root[data-theme=dark]{--pn:#111b2e}
+html,body{height:100%;margin:0;background:#0b1220}
+#app{display:flex;height:100%}#v{flex:1;position:relative;min-height:0;min-width:0}canvas{display:block;touch-action:none}
+#hint{position:absolute;left:10px;bottom:8px;font:12px system-ui;color:#8fa3bf}
+#p{width:370px;overflow:auto;background:var(--pn);color:var(--tx);padding:12px;font:13px/1.4 system-ui,sans-serif}
+@media(max-width:820px){#app{flex-direction:column}#v{flex:none;height:46%}#p{width:auto;flex:1}}
+canvas.cv{width:100%;height:130px;background:var(--cd);border-radius:8px;margin-top:6px}
+h1{font-size:15px;margin:0 0 8px}h2{font-size:12px;color:var(--mu);margin:12px 0 5px;text-transform:uppercase;letter-spacing:.04em}
+.g{display:grid;grid-template-columns:1fr 1fr;gap:6px}.c{background:var(--cd);border-radius:8px;padding:6px 8px}.c b{display:block;font-size:17px}.c span{font-size:11px;color:var(--mu)}
+label{display:block;margin:6px 0 2px;color:var(--mu);font-size:12px}input[type=range]{width:100%}input[type=number]{width:70px;background:var(--cd);color:var(--tx);border:1px solid var(--ln);border-radius:5px;padding:2px 4px}
+.r{display:grid;grid-template-columns:14px 1fr 50px 44px 175px;gap:4px;padding:3px 0;border-bottom:1px solid var(--ln);cursor:pointer;font-size:12px}
+.d{width:9px;height:9px;border-radius:50%;margin-top:4px;background:#6b7a90}.on .d{background:var(--ok)}.ft .d{background:var(--er)}.ft{color:var(--er)}
+#log{font:11px/1.5 ui-monospace,monospace;color:var(--mu)}.al{color:var(--wn);font-size:12px}small{color:var(--mu)}
+</style></head><body><div id="app"><div id="v"><div id="hint">Kéo: xoay · Cuộn: zoom · Bấm vào thiết bị (hoặc dòng trong bảng): giả lập sự cố / khôi phục</div></div>
+<aside id="p"><h1>BMS – Điều khiển tối ưu Chiller (mô phỏng)</h1>
+<div class="g" id="k"></div><div class="al" id="al"></div>
+<h2>Điện năng tiêu thụ (tức thời)</h2><div id="pw"></div><canvas class="cv" id="c1"></canvas><canvas class="cv" id="c2"></canvas><small>Trục thời gian: giờ mô phỏng, tối đa 24 h gần nhất.</small>
+<h2>Thông số vận hành</h2>
+<label><input type="checkbox" id="auto" checked> Tự chạy theo biểu đồ tải ngày (văn phòng)</label>
+<label>Tải lạnh: <b id="qv"></b> kW</label><input type="range" id="q" min="0" max="3860" step="10" value="2400">
+<label>Nhiệt độ bầu ướt: <b id="wv"></b> °C</label><input type="range" id="w" min="22" max="32" step=".5" value="27">
+<label>Tốc độ thời gian: <b id="av"></b>×</label><input type="range" id="a" min="1" max="3600" step="1" value="600">
+<label>Luân phiên khi chênh giờ chạy > <input type="number" id="rot" value="8" min="1" max="100"> h</label>
+<label>Lưu lượng min Chiller nước <input type="number" id="fW" value="17.2" step=".1"> l/s &nbsp; gió <input type="number" id="fA" value="1.2" step=".01"> l/s<br><small>(mặc định 20% lưu lượng danh định)</small></label>
+<h2>Thiết bị (bấm để gây sự cố)</h2><small>kWr = công suất lạnh · kWe = điện tiêu thụ</small><div id="t"></div>
+<h2>Nhật ký</h2><div id="log"></div>
+<h2>Logic điều khiển</h2><small>① Mỗi 1,5 s duyệt mọi tổ hợp (0–2 chiller nước × 0–2 chiller gió), loại tổ hợp thiếu công suất, chọn tổ hợp có tổng kW (chiller + bơm VSD + quạt tháp VSD) nhỏ nhất theo đường COP–PLR; chỉ chuyển cấp khi tiết kiệm &gt;3% (chống dao động). ② Tốc độ bơm = max(PLR, lưu lượng min, 30%). Van bypass DN150 mở theo lưu lượng dư (tổng chiller − tải) để chiller nào chạy cũng luôn ≥ lưu lượng min; chiller chỉ được mang tải khi FM xác nhận đủ lưu lượng (interlock); bypass mở hết mà vẫn thiếu thì cảnh báo. ③ Quạt tháp VSD giữ approach ≈ 4 K, tối thiểu 30%. ④ Luân phiên theo giờ chạy; thiết bị lỗi tự thay bằng dự phòng. ⑤ Thiếu công suất → nước cấp &gt; 7 °C và cảnh báo.</small>
+</aside></div>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/three.js/r128/three.min.js"></script>
+<script>
+const $=i=>document.getElementById(i),V=(x,y,z)=>new THREE.Vector3(x,y,z);
+const S={Q:2400,twb:27,auto:true,acc:600,clk:7,fW:17.2,fA:1.2,rot:8,cT:9,L:[],T:{sup:7,ret:12,cws:31,cwr:36},vsd:.3,iplv:0,c:{nW:0,nA:0}};
+const mk=(id,cap,kw,h,g)=>({id,cap,kw,hrs:h,g,on:false,fault:false,v:0});
+const chW=[mk('CH-01',1800,0,2,'cW'),mk('CH-02',1800,0,0,'cW')];
+const chA=['CH-01.1','CH-01.2','CH-02.1','CH-02.2'].map((n,i)=>mk(n,130,0,i,'cA'));
+const pW=['CHWP-01','CHWP-02','CHWP-03'].map((n,i)=>mk(n,86,39.4,i,'pW'));
+const pA=['CHWP-04','CHWP-05'].map((n,i)=>mk(n,12,5.5,i,'pA'));
+const pC=['CWP-01','CWP-02','CWP-03'].map((n,i)=>mk(n,102,34.7,i,'pC'));
+const ct=['CT-01','CT-02'].map((n,i)=>mk(n,2268,15,i,'tw')),mu=['MWP-01','MWP-02'].map((n,i)=>mk(n,2,.5,i,'pM'));
+const ALL=[...chW,...chA,...pW,...pA,...pC,...ct,...mu];
+const copW=p=>6.4*(1-1.1*(Math.max(.1,p)-.7)**2)*(1+.03*(28-S.twb));
+const copA=p=>3.4*(1-1.3*(Math.max(.1,p)-.8)**2)*(1+.02*(29-S.twb));
+const cl=(x,a,b)=>Math.min(b,Math.max(a,x));
+function evalC(Q,nW,nA,over){const cap=nW*1800+nA*130;if(Q>0&&!cap)return null;if(Q>cap*1.0001&&!over)return null;
+ const plr=cap?Math.min(1,Q/cap):0,cW=copW(plr),qW=plr*1800*nW,qA=plr*130*nA;
+ const pCh=qW/cW+qA/copA(plr),sW=Math.max(plr,S.fW/86,.3),sA=Math.max(plr,S.fA/6,.3),sPA=cl(nA*6*sA/12,.3,1),sC=Math.max(.6,plr);
+ const pP=nW*39.4*sW**3+(nA?5.5*sPA**3:0)+nW*34.7*sC**3,rej=qW*(1+1/cW),h=rej/(2268*Math.max(1,nW));
+ const byq=Math.max(0,nW*86*sW+nA*6*sA-Q/20.95);if(byq>50&&!over)return null;
+ const sp=nW?cl(h>0?(1-2.5/(9*h))/.75:.3,.3,1):0,pT=nW*15*sp**3;
+ return{nW,nA,plr,cap,p:pCh+pP+pT,pCh,pP,pT,qW,qA,sW,sA,sPA,sC,sp,h,rej}}
+function best(Q,aW,aA){let b=null;for(let w=0;w<=aW;w++)for(let a=0;a<=aA;a++){const r=evalC(Q,w,a);if(r&&(!b||r.p<b.p-1e-9))b=r}return b||evalC(Q,aW,aA,true)}
+const fmt=h=>String(Math.floor(h)).padStart(2,'0')+':'+String(Math.floor(h%1*60)).padStart(2,'0');
+const log=t=>{S.L.unshift(fmt(S.clk)+'  '+t);S.L.length=Math.min(S.L.length,7)};
+function pick(list,n){const ok=list.filter(u=>!u.fault).sort((a,b)=>(a.hrs-(a.on?S.rot:0))-(b.hrs-(b.on?S.rot:0)));const set=new Set(ok.slice(0,n)),o=[];
+ list.forEach(u=>{const w=set.has(u);if(w!==u.on){o.push((w?'Bật ':'Tắt ')+u.id);u.on=w}});return o}
+function control(){const aW=chW.filter(u=>!u.fault).length,aA=Math.min(2,chA.filter(u=>!u.fault).length);
+ const c=best(S.Q,aW,aA),nW=Math.min(S.c.nW,aW),nA=Math.min(S.c.nA,aA),cur=evalC(S.Q,nW,nA);
+ S.c=(!cur||S.Q===0||c.p<cur.p*.97)?{nW:c.nW,nA:c.nA}:{nW,nA};
+ [...pick(chW,S.c.nW),...pick(chA,S.c.nA),...pick(pW,S.c.nW),...pick(pA,S.c.nA?1:0),...pick(pC,S.c.nW),...pick(ct,S.c.nW)].forEach(log);
+ const tot=aW*1800+aA*130;let I=0;[[1,.01],[.75,.42],[.5,.45],[.25,.12]].forEach(([l,w])=>{const q=l*3860,r=best(q,2,2);I+=w*(r.p?q/r.p:0)});S.iplv=I}
+// ---------- 3D ----------
+const host=$('v'),rd=new THREE.WebGLRenderer({antialias:true});host.appendChild(rd.domElement);rd.setPixelRatio(Math.min(2,devicePixelRatio));
+const sc=new THREE.Scene();sc.background=new THREE.Color(0x0b1220);const camr=new THREE.PerspectiveCamera(45,1,.5,400);
+sc.add(new THREE.HemisphereLight(0xcfe3ff,0x1a2740,.9));const dl=new THREE.DirectionalLight(0xffffff,.8);dl.position.set(20,50,30);sc.add(dl);
+const picks=[],paths=[],yH=0,y1=7,yK=14,yR=21;Object.assign(S,{H:0,E:{c:0,p:0,t:0,q:0},bv:0,bvT:0,byF:0,fT:0,Tin:12,lvl:60,byT:0,mk:false,dp:100,by:0,fl:0});
+const gr=new THREE.Mesh(new THREE.PlaneGeometry(120,80),new THREE.MeshStandardMaterial({color:0x14213a}));gr.rotation.x=-Math.PI/2;gr.position.y=-.05;sc.add(gr);
+function label(x,y,z,w){const c=document.createElement('canvas');c.width=256;c.height=128;const t=new THREE.CanvasTexture(c),s=new THREE.Sprite(new THREE.SpriteMaterial({map:t,transparent:true,depthTest:false}));
+ s.scale.set(w,w/2,1);s.position.set(x,y,z);s.renderOrder=9;sc.add(s);
+ s.set=(a,b,d)=>{const k=a+b+d;if(s._k===k)return;s._k=k;const g=c.getContext('2d');g.clearRect(0,0,256,128);g.fillStyle='rgba(10,18,32,.8)';g.fillRect(0,0,256,128);g.textAlign='center';
+  g.fillStyle='#e6edf7';g.font='bold 32px sans-serif';g.fillText(a,128,36);g.fillStyle='#7dd3fc';g.font='25px sans-serif';g.fillText(b||'',128,72);g.fillStyle='#fcd34d';g.font='21px sans-serif';g.fillText(d||'',128,108);t.needsUpdate=true};return s}
+// sàn
+[[y1,'TẦNG 1','Chiller nước · bơm · bình dãn nở'],[yK,'TẦNG KTM','Chiller giải nhiệt gió'],[yR,'MÁI','Tháp giải nhiệt'],[yH,'TẦNG HẦM','Bể nước · bơm bù MWP']].forEach(([y,a,b])=>{
+ if(y){const s=new THREE.Mesh(new THREE.BoxGeometry(60,.3,38),new THREE.MeshStandardMaterial({color:0x3b4f73,transparent:true,opacity:.2}));s.position.set(2,y-.15,2);sc.add(s)}
+ label(-29,y+1.2,6,6).set(a,b)});
+const cylG=new THREE.CylinderGeometry(1,1,1,10),dotG=new THREE.SphereGeometry(.22,8,6);
+function pipe(pts,col,dc,r=.14){const g=new THREE.Group(),m=new THREE.MeshStandardMaterial({color:col,roughness:.5}),P={pts:pts.map(p=>V(...p)),cum:[0],d:[],f:0};
+ for(let i=1;i<P.pts.length;i++){const a=P.pts[i-1],b=P.pts[i],d=b.clone().sub(a),L=d.length();P.cum.push(P.cum[i-1]+L);
+  const e=new THREE.Mesh(cylG,m);e.scale.set(r,L,r);e.position.copy(a).add(b).multiplyScalar(.5);e.quaternion.setFromUnitVectors(V(0,1,0),d.normalize());g.add(e)}
+ sc.add(g);P.L=P.cum[P.cum.length-1];const n=Math.max(2,Math.round(P.L/2.4)),dm=new THREE.MeshBasicMaterial({color:dc});
+ for(let i=0;i<n;i++){const d=new THREE.Mesh(dotG,dm);sc.add(d);P.d.push({m:d,u:i/n})}paths.push(P);return P}
+function place(P){const s=P.cum.length;P.d.forEach(o=>{const l=o.u*P.L;let i=1;while(i<s-1&&P.cum[i]<l)i++;const k=(l-P.cum[i-1])/(P.cum[i]-P.cum[i-1]||1);o.m.position.lerpVectors(P.pts[i-1],P.pts[i],k);o.m.visible=P.f>.02})}
+function valve(x,y,z,u,c=.6){const m=new THREE.Mesh(new THREE.BoxGeometry(c,c,c),new THREE.MeshStandardMaterial({color:0x6b7a90}));m.position.set(x,y,z);sc.add(m);if(u)(u.mv=u.mv||[]).push(m);return m}
+function chiller(u,x,y,z,w,h,d,col){const m=new THREE.MeshStandardMaterial({color:col,roughness:.5,metalness:.4}),b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);
+ b.position.set(x,y+h/2,z);b.userData.u=u;sc.add(b);picks.push(b);u.mat=m;u.x=x;u.lb=label(x,y+h+1.8,z,w>3?5.2:3.6);u.fans=[];
+ const n=w>3?3:1;for(let i=0;i<n;i++){const f=new THREE.Group(),bl=new THREE.Mesh(new THREE.BoxGeometry(w>3?1.1:1.7,.06,.2),new THREE.MeshBasicMaterial({color:0xcbd5e1}));f.add(bl);
+  const b2=bl.clone();b2.rotation.y=Math.PI/2;f.add(b2);f.position.set(x+(i-(n-1)/2)*(w/n),y+h+.05,z);sc.add(f);u.fans.push(f)}}
+function pump(u,x,y,z){const m=new THREE.MeshStandardMaterial({color:0x64748b,roughness:.4,metalness:.5}),g=new THREE.Group();
+ const a=new THREE.Mesh(new THREE.CylinderGeometry(.55,.55,1.1,16),m);a.rotation.x=Math.PI/2;const b=new THREE.Mesh(new THREE.BoxGeometry(.7,.8,1.2),m);b.position.set(0,0,-1);
+ [a,b].forEach(o=>{o.userData.u=u;g.add(o);picks.push(o)});const r=new THREE.Mesh(new THREE.BoxGeometry(.9,.1,.1),new THREE.MeshBasicMaterial({color:0xfde68a}));r.position.z=.6;g.add(r);
+ g.position.set(x,y+.8,z);sc.add(g);u.mat=m;u.rot=r;u.x=x;u.lb=label(x,y+2.4,z,2.6)}
+const BL=0x38bdf8,BD=0xbae6fd,RD=0xfb7185,RDD=0xfecdd3,OR=0xf59e0b,ORD=0xfde68a,VI=0xa78bfa,VD=0xddd6fe;
+// Tầng 1: chiller nước + CWP + CHWP
+chW.forEach((u,i)=>chiller(u,-10+6*i,y1,-2,4.8,2.4,2.6,0x2f6fd6));
+pW.forEach((u,i)=>pump(u,-16.5+2*i,y1,5.5));pC.forEach((u,i)=>pump(u,-16+2*i,y1,-8));
+chA.forEach((u,i)=>chiller(u,8+3*i,yK,-2,2.6,1.8,2.2,0x5aa0d8));pA.forEach((u,i)=>pump(u,9.5+3*i,yK,5.5));
+const cwP=[];chW.forEach(u=>{const x=u.x;u.p=[pipe([[x-1,y1+1.4,-.7],[x-1,y1+1.4,8]],BL,BD),pipe([[x+1,y1+.7,10],[x+1,y1+.7,-.7]],RD,RDD),
+ pipe([[x-1,y1+1.6,-8],[x-1,y1+1.6,-3.3]],OR,ORD),pipe([[x+1,y1+2.1,-3.3],[x+1,y1+2.1,-10.5]],0xef4444,RDD)];
+ valve(x-1,y1+1.4,3,u);valve(x+1,y1+.7,3,u);valve(x-1,y1+1.6,-5.5,u);valve(x+1,y1+2.1,-6.5,u)});
+chA.forEach(u=>{const x=u.x;u.p=[pipe([[x-.6,yK+1.4,-.9],[x-.6,yK+1.4,8]],BL,BD),pipe([[x+.6,yK+.7,10],[x+.6,yK+.7,-.9]],RD,RDD)];valve(x-.6,yK+1.4,3,u);valve(x+.6,yK+.7,3,u)});
+[...pW,...pA].forEach(u=>{const y=u.g==='pW'?y1:yK;u.p=[pipe([[u.x,y+.7,10],[u.x,y+.7,5.6]],RD,RDD,.1)]});
+// header DN300 + riser
+const hs={sL:pipe([[-14,y1+1.4,8],[1,y1+1.4,8]],BL,BD,.25),sR:pipe([[8,yK+1.4,8],[19.5,yK+1.4,8],[19.5,y1+1.4,8],[1,y1+1.4,8]],BL,BD,.25),
+ rL:pipe([[3,y1+.7,10],[-17,y1+.7,10]],RD,RDD,.25),rR:pipe([[3,y1+.7,10],[20.5,y1+.7,10],[20.5,yK+.7,10],[8,yK+.7,10]],RD,RDD,.25),
+ ls:pipe([[1,y1+1.4,8],[1,y1+1.4,14]],BL,BD,.2),lr:pipe([[3,y1+.7,14],[3,y1+.7,10]],RD,RDD,.2),by:pipe([[5.5,y1+1.4,8],[5.5,y1+.7,10]],VI,VD,.12)};
+const byV=valve(5.5,y1+1.05,9,null,.9);const btu=label(-1.5,y1+3.4,11.5,3.8);
+valve(1,y1+1.4,10.5,null,.5);const ld=new THREE.Mesh(new THREE.BoxGeometry(12,5,4),new THREE.MeshStandardMaterial({color:0x334a6b,transparent:true,opacity:.85}));ld.position.set(2,y1+2.5,16.5);sc.add(ld);const ldl=label(2,y1+6.6,16.5,5.6);
+// nước giải nhiệt: tháp (mái) ↔ CWP ↔ chiller
+const tw=[],tx=[-10,-4];
+ct.forEach((u,i)=>{const x=tx[i],m=new THREE.MeshStandardMaterial({color:0x4b5d78}),b=new THREE.Mesh(new THREE.BoxGeometry(5,3.6,3),m);b.position.set(x,yR+1.8,-14);b.userData.u=u;sc.add(b);picks.push(b);u.mat=m;u.lb=label(x,yR+6,-14,5);
+ const fans=[-1.2,1.2].map(o=>{const f=new THREE.Group();for(let k=0;k<3;k++){const l=new THREE.Mesh(new THREE.BoxGeometry(1.6,.06,.3),new THREE.MeshBasicMaterial({color:0xcbd5e1}));l.rotation.y=k*Math.PI/3;f.add(l)}f.position.set(x+o,yR+3.7,-14);sc.add(f);return f});tw.push({fans});
+ cwP.push(pipe([[x-1,yR+1,-12.5],[x-1,yR+1,-9.5],[-18.5,yR+1,-9.5]],OR,ORD,.22),pipe([[-19.5,yR+1.6,-10.5],[x+1,yR+1.6,-10.5],[x+1,yR+1.6,-12.5]],0xef4444,RDD,.22));
+ valve(x-1,yR+1,-11,u);valve(x+1,yR+1.6,-11.5,u)});
+cwP.push(pipe([[-18.5,yR+1,-9.5],[-18.5,y1+1.6,-9.5],[-18.5,y1+1.6,-8],[-3,y1+1.6,-8]],OR,ORD,.22),pipe([[-3,y1+2.1,-10.5],[-19.5,y1+2.1,-10.5],[-19.5,yR+1.6,-10.5]],0xef4444,RDD,.22));
+const tbp=pipe([[-2.5,yR+1,-9.5],[-2.5,yR+1.6,-10.5]],VI,VD,.12),tbv=valve(-2.5,yR+1.3,-10,null,.8);label(-1,yR+3.4,-9.5,3.8).set('MV BYPASS THÁP','DN150');
+// bình dãn nở + điều áp, bể nước + MWP (tầng hầm)
+const ves=new THREE.Mesh(new THREE.CylinderGeometry(1.6,1.6,6,20),new THREE.MeshStandardMaterial({color:0x94a3b8,transparent:true,opacity:.35}));ves.rotation.z=Math.PI/2;ves.position.set(26,y1+1.8,6);sc.add(ves);
+const vFill=new THREE.Mesh(new THREE.BoxGeometry(5.4,1,2.4),new THREE.MeshBasicMaterial({color:0x38bdf8}));vFill.position.set(26,y1+1,6);sc.add(vFill);
+const dg=new THREE.Mesh(new THREE.CylinderGeometry(.6,.6,2.8,14),new THREE.MeshStandardMaterial({color:0x7c8aa5}));dg.position.set(22.5,y1+1.4,3.5);sc.add(dg);
+const vl=label(26,y1+5,6,5.4);label(22.5,y1+4,3.5,3.8).set('TÁCH KHÍ','VAN AN TOÀN');pipe([[20.5,y1+.7,10],[26,y1+.7,10],[26,y1+.7,7.4]],RD,RDD,.1);
+const tk=new THREE.Mesh(new THREE.BoxGeometry(4,2,3),new THREE.MeshStandardMaterial({color:0x2563a8,transparent:true,opacity:.7}));tk.position.set(18,1,8);sc.add(tk);label(18,3.4,8,3.8).set('BỂ NƯỚC SẠCH','cấp bù');
+mu.forEach((u,i)=>pump(u,22+2*i,yH,8));const muP=pipe([[20,1.2,8],[26,1.2,8],[26,y1+.5,8],[26,y1+.5,7.4]],BL,BD,.1);
+function MK(dt){if(!S.mk&&S.lvl<35){const w=mu.filter(u=>!u.fault).sort((a,b)=>a.hrs-b.hrs)[0];if(w){S.mk=true;w.on=true;log('Bù nước '+w.id)}}
+ if(S.mk){S.lvl+=dt*4;if(S.lvl>70||!mu.some(u=>u.on&&!u.fault)){S.mk=false;mu.forEach(u=>u.on=false)}}else S.lvl=Math.max(0,S.lvl-dt*(.2+S.Q/3860*.4));
+ muP.f=S.mk?1:0;vFill.scale.y=Math.max(.05,S.lvl/100*2.8);vFill.position.y=y1+.2+vFill.scale.y/2;vl.set('BÌNH DÃN NỞ 750L','mức '+S.lvl.toFixed(0)+'% · 4.0 bar')}
+const flw=u=>(u.fv||0).toFixed(1);
+const H=[],GN={cW:'Chiller nước',cA:'Chiller gió',pW:'Bơm CHW nước',pA:'Bơm CHW gió',pC:'Bơm CW',tw:'Quạt tháp',pM:'Bơm bù'};
+function frame(cv,x0,x1,ym,tt){const d=devicePixelRatio||1,w=cv.clientWidth,h=cv.clientHeight;cv.width=w*d;cv.height=h*d;const g=cv.getContext('2d');g.scale(d,d);
+ const cs=getComputedStyle(document.documentElement),tx=cs.getPropertyValue('--mu').trim()||'#8fa3bf',ln=cs.getPropertyValue('--ln').trim()||'#243551',L=34,Rg=6,T=16,B=14;
+ g.font='10px system-ui';g.fillStyle=tx;g.strokeStyle=ln;g.lineWidth=1;g.fillText(tt,4,10);
+ for(let i=0;i<=4;i++){const y=T+(h-T-B)*i/4;g.beginPath();g.moveTo(L,y);g.lineTo(w-Rg,y);g.stroke();g.fillStyle=tx;g.fillText((ym*(1-i/4)).toFixed(0),2,y+3)}
+ g.fillStyle=tx;g.fillText(fmt(x0%24),L,h-2);g.fillText(fmt(x1%24),w-34,h-2);
+ return{g,X:v=>L+(w-L-Rg)*(v-x0)/(x1-x0||1),Y:v=>T+(h-T-B)*(1-v/ym)}}
+function pwr(){const sm={};ALL.forEach(u=>{sm[u.g]=(sm[u.g]||0)+(u.on?kwU(u):0)});const tt=Object.values(sm).reduce((a,b)=>a+b,0)||1;
+ $('pw').innerHTML=Object.keys(GN).map(k=>`<div style="display:grid;grid-template-columns:96px 1fr 64px;gap:6px;align-items:center;font-size:12px;margin:2px 0"><span>${GN[k]}</span><i style="display:block;height:6px;border-radius:3px;background:#3b82f6;width:${((sm[k]||0)/tt*100).toFixed(1)}%"></i><span>${(sm[k]||0).toFixed(1)} kWe</span></div>`).join('')+`<div style="font-size:12px;margin-top:3px"><b>Tổng: ${tt.toFixed(0)} kWe</b> · lạnh ${Math.min(S.Q,R.cap).toFixed(0)} kWr</div>`;
+ if(!S.hl||performance.now()-S.hl>1000){S.hl=performance.now();const e=R.pCh+R.pP+R.pT;H.push({h:S.H,c:R.pCh,p:R.pP,t:R.pT,Q:S.Q,cop:e>.5?Math.min(S.Q,R.cap)/e:0});while(H.length&&S.H-H[0].h>24)H.shift();if(H.length>600)H.shift()}
+ if(H.length<2||!$('c1').clientWidth)return;const x0=H[0].h,x1=H[H.length-1].h;
+ let m=Math.ceil(Math.max(50,...H.map(p=>p.c+p.p+p.t))/100)*100,F=frame($('c1'),x0,x1,m,'Điện (kW)'),g=F.g;const cum=H.map(()=>0);
+ [['c','#3b82f6','Chiller'],['p','#34d399','Bơm'],['t','#fbbf24','Tháp']].forEach(([k,c,n],j)=>{g.beginPath();H.forEach((p,i)=>g[i?'lineTo':'moveTo'](F.X(p.h),F.Y(cum[i]+p[k])));
+  for(let i=H.length-1;i>=0;i--)g.lineTo(F.X(H[i].h),F.Y(cum[i]));g.closePath();g.fillStyle=c;g.globalAlpha=.85;g.fill();g.globalAlpha=1;H.forEach((p,i)=>cum[i]+=p[k]);g.fillStyle=c;g.fillText(n,70+j*48,10)});
+ F=frame($('c2'),x0,x1,4000,'Tải / COP');g=F.g;
+ const ln=(fn,c)=>{g.beginPath();H.forEach((p,i)=>g[i?'lineTo':'moveTo'](F.X(p.h),F.Y(fn(p))));g.strokeStyle=c;g.lineWidth=1.6;g.stroke()};
+ ln(p=>p.Q,'#38bdf8');ln(p=>p.cop/8*4000,'#fb923c');g.fillStyle='#38bdf8';g.fillText('Tải lạnh (kW)',70,10);g.fillStyle='#fb923c';g.fillText('COP (0–8, đường cam)',150,10)}
+const INS=[],TT=0xfb923c,FF=0x4ade80,BB=0xc084fc,f1=v=>v.toFixed(1);
+function ins(x,y,z,col,fn){const m=new THREE.Mesh(new THREE.SphereGeometry(.28,10,8),new THREE.MeshBasicMaterial({color:col}));m.position.set(x,y,z);sc.add(m);const l=label(x,y+1.2,z,2.8);INS.push(()=>l.set(...fn()))}
+const sumF=l=>l.reduce((a,u)=>a+(u.fv||0),0);
+chW.forEach(u=>{const x=u.x;
+ ins(x-1,y1+1.4,5,FF,()=>['FM '+f1(u.fv)+' l/s','T ra '+(u.on?f1(S.T.sup):'--')+'°C','min '+S.fW+(u.fok===false?' ⚠':' ✓')]);
+ ins(x+1,y1+.7,3.8,TT,()=>['T vào '+(u.on?f1(S.Tin):'--'),'ΔT '+(u.on&&u.fv?f1(1800*u.v/(4.19*u.fv)):'--')+' K']);
+ ins(x-1,y1+1.6,-5,TT,()=>['T CWS',(u.on?f1(S.T.cws):'--')+'°C']);ins(x+1,y1+2.1,-9,TT,()=>['T CWR',(u.on?f1(S.T.cwr):'--')+'°C'])});
+chA.forEach((u,i)=>{const x=u.x;
+ ins(x-.6,yK+1.4,6.3,FF,()=>['FM '+f1(u.fv)+' l/s','T ra '+(u.on?f1(S.T.sup):'--')+'°C','min '+S.fA+(u.fok===false?' ⚠':' ✓')]);
+ ins(x+.6,yK+.7,3.6,TT,()=>['T vào '+(u.on?f1(S.Tin):'--'),'ΔT '+(u.on&&u.fv?f1(130*u.v/(4.19*u.fv)):'--')+' K'])});
+ins(-7,y1+1.4,8,FF,()=>['FM tổng WC',f1(sumF(chW))+' l/s']);ins(19.5,y1+4,8,FF,()=>['FM tổng AC',f1(sumF(chA))+' l/s','T '+f1(S.T.sup)+'°C']);ins(20.5,y1+4,10,TT,()=>['T hồi AC',f1(S.Tin)+'°C']);
+ins(1,y1+1.4,12.5,TT,()=>['T cấp tải '+f1(S.T.sup),'FM '+f1(S.fl)+' l/s']);ins(3,y1+.7,12.5,TT,()=>['T hồi tải',f1(S.T.ret)+'°C']);
+ins(5.5,y1+2.2,9,BB,()=>['BYPASS DN150','MV '+S.bv.toFixed(0)+'% · '+f1(S.byF)+' l/s','DPS '+S.dp.toFixed(0)+' kPa']);
+ins(-8,y1+1.6,-8,FF,()=>['FM nước CW',f1(R.nW*102*R.sC)+' l/s']);ins(-14,yR+1.6,-10.5,TT,()=>['T vào tháp',f1(S.T.cwr)+'°C']);ins(-16,yR+1,-9.5,TT,()=>['T ra tháp',f1(S.T.cws)+'°C']);
+// camera
+let th=.6,ph=1,Rr=78;const tg=V(0,10,2);
+function cam(){camr.position.set(tg.x+Rr*Math.sin(ph)*Math.sin(th),tg.y+Rr*Math.cos(ph),tg.z+Rr*Math.sin(ph)*Math.cos(th));camr.lookAt(tg)}
+function rs(){const w=host.clientWidth,h=host.clientHeight;rd.setSize(w,h);camr.aspect=w/h;camr.updateProjectionMatrix()}
+addEventListener('resize',rs);rs();cam();
+const el=rd.domElement;let dn=null;
+el.addEventListener('pointerdown',e=>{dn={x:e.clientX,y:e.clientY,m:0};el.setPointerCapture(e.pointerId)});
+el.addEventListener('pointermove',e=>{if(!dn)return;const dx=e.clientX-dn.x,dy=e.clientY-dn.y;dn.m+=Math.abs(dx)+Math.abs(dy);dn.x=e.clientX;dn.y=e.clientY;th-=dx*.006;ph=cl(ph-dy*.006,.2,1.5);cam()});
+el.addEventListener('pointerup',e=>{if(dn&&dn.m<5){const r=el.getBoundingClientRect(),rc=new THREE.Raycaster();rc.setFromCamera({x:(e.clientX-r.left)/r.width*2-1,y:-(e.clientY-r.top)/r.height*2+1},camr);
+ const h=rc.intersectObjects(picks)[0];if(h)flt(h.object.userData.u)}dn=null});
+el.addEventListener('wheel',e=>{e.preventDefault();Rr=cl(Rr*(1+e.deltaY*.001),16,140);cam()},{passive:false});
+function flt(u){u.fault=!u.fault;log((u.fault?'SỰ CỐ ':'Khôi phục ')+u.id);if(u.fault)u.on=false;control()}
+// ---------- vòng lặp ----------
+let R=evalC(0,0,0),last=performance.now(),uiT=0;
+function step(dt){const dh=dt*S.acc/3600;S.clk=(S.clk+dh)%24;ALL.forEach(u=>{if(u.on)u.hrs+=dh});
+ if(S.auto){const h=S.clk,g=(c,w)=>Math.exp(-(((h-c)/w)**2));S.Q=Math.round(3860*.97*(.12+.8*g(14,3.8)+.1*g(10,2))/10)*10;$('q').value=S.Q}
+ if((S.cT+=dt)>1.5){S.cT=0;control()}
+ MK(dt);const nW=chW.filter(u=>u.on).length,nA=chA.filter(u=>u.on).length;R=evalC(S.Q,nW,nA,true);S.H+=dh;S.E.c+=R.pCh*dh;S.E.p+=R.pP*dh;S.E.t+=R.pT*dh;S.E.q+=Math.min(S.Q,R.cap)*dh;
+ const k=1-Math.exp(-dt*1.2),k2=1-Math.exp(-dt*2),T=S.T,Q=S.Q,short=Q>R.cap*1.0001;
+ T.sup+=((short?(R.cap?7+5*(Q-R.cap)/Q:12):7)-T.sup)*k;T.ret=T.sup+(Q>0?5:0);
+ S.vsd+=((nW?R.sp:0)-S.vsd)*k;T.cws+=((S.twb+(nW?1.5+9*R.h*(1-.75*S.vsd):4))-T.cws)*k;
+ T.cwr=T.cws+(nW?R.rej/(4.19*nW*102*R.sC):0);
+ const avg=l=>{const a=l.filter(u=>u.on);return a.length?a.reduce((x,u)=>x+u.v,0)/a.length:0},pVW=avg(pW),pVA=avg(pA),onA=nA||1;
+ [...chW,...chA].forEach(u=>{u.fv=u.on?(u.g==='cW'?86*pVW:12*pVA/onA):0;u.fok=!u.on||u.fv>=(u.g==='cW'?S.fW:S.fA)-.05});
+ const fl=Q/(4.19*5),fT=[...chW,...chA].reduce((x,u)=>x+u.fv,0);S.bvT=cl(Math.max(0,fT-fl)/50*100,0,100);S.bv+=(S.bvT-S.bv)*k2;
+ S.byF=Math.min(fT,S.bv/100*50);const by=S.byF;S.by=fT?by/fT*100:0;S.fl=fl;S.fT=fT;S.Tin=T.sup+(Q>0&&fT?5*Math.min(1,fl/fT):0);S.dp=S.by>.5?100:40+60*fl/(fT||1);
+ ALL.forEach(u=>{const t=u.on?{cW:R.plr,cA:R.plr,pW:R.sW,pA:R.sPA,pC:R.sC,tw:R.sp,pM:1}[u.g]*(u.fok===false?0:1):0;u.v+=(t-u.v)*k2;
+  const key=u.fault?2:u.on?1:0;if(u._s!==key){u._s=key;u.mat.emissive.set(key==2?0x991b1b:key==1?0x0a6b48:0)}
+  if(u.rot)u.rot.rotation.z+=u.v*dt*14;if(u.fans)u.fans.forEach(f=>f.rotation.y+=u.v*dt*10);
+  const f=u.on?(u.g==='cW'||u.g==='pW'?R.sW:u.g==='cA'||u.g==='pA'?Math.max(.3,R.plr):R.sC):0;u.p&&u.p.forEach((P,i)=>P.f=i>1?(u.on?R.sC:0):f)});
+ cwP.forEach(P=>P.f=nW?R.sC:0);hs.sL.f=hs.rL.f=nW*R.sW/2;hs.sR.f=hs.rR.f=nA?R.sPA:0;hs.ls.f=hs.lr.f=fl/184;hs.by.f=cl(by/60,0,1);
+ byV.material.color.setHSL(.72,.7,.3+S.bv/250);byV.scale.setScalar(.6+S.bv/100*.7);
+ ct.forEach((u,i)=>tw[i].fans.forEach(f=>f.rotation.y+=u.v*dt*14));S.byT=cl((25-S.T.cws)/3,0,1)*100;tbp.f=nW?S.byT/100:0;tbv.material.color.setHSL(.72,.7,.3+S.byT/250);ALL.forEach(u=>u.mv&&u.mv.forEach(m=>m.material.color.set(u.on?0x34d399:0x6b7a90)));
+ paths.forEach(P=>{P.d.forEach(o=>{o.u=(o.u+dt*P.f*5/P.L)%1});place(P)});
+ uiT+=dt;if(uiT>.3){uiT=0;ui()}}
+const kwR=u=>u.g==='cW'?1800*u.v:u.g==='cA'?130*u.v:0;
+function kwU(u){return u.g==='cW'?1800*u.v/copW(u.v):u.g==='cA'?130*u.v/copA(u.v):u.kw*u.v**3}
+function ui(){const tot=R.pCh+R.pP+R.pT,cop=tot>.5?Math.min(S.Q,R.cap)/tot:0;
+ const K=[['Tải lạnh',Math.round(S.Q)+' kW',`công suất: ${R.cap} kW`],['Nước cấp / hồi',S.T.sup.toFixed(1)+' / '+S.T.ret.toFixed(1)+' °C','đặt 7 / 12 °C'],
+ ['Tổng điện',tot.toFixed(0)+' kW',`CH ${R.pCh.toFixed(0)} · bơm ${R.pP.toFixed(0)} · tháp ${R.pT.toFixed(0)}`],['COP hệ thống',cop.toFixed(2),`IPLV ước tính ${S.iplv.toFixed(2)}`],
+ ['Lưu lượng tải',S.fl.toFixed(0)+' l/s','BTU: '+(S.Q).toFixed(0)+' kW'],['Van bypass DN150',S.bv.toFixed(0)+' % mở',`${S.byF.toFixed(1)} l/s · ΔP ${S.dp.toFixed(0)} kPa`],
+ ['CWS / CWR',S.T.cws.toFixed(1)+' / '+S.T.cwr.toFixed(1)+' °C','VSD '+(S.vsd*100).toFixed(0)+'% · byp tháp '+S.byT.toFixed(0)+'%'],['Điện năng tích lũy',(S.E.c+S.E.p+S.E.t).toFixed(0)+' kWh',`CH ${S.E.c.toFixed(0)} · bơm ${S.E.p.toFixed(0)} · tháp ${S.E.t.toFixed(0)}`],['COP trung bình',((S.E.c+S.E.p+S.E.t)>1?S.E.q/(S.E.c+S.E.p+S.E.t):0).toFixed(2),'lạnh '+(S.E.q/1000).toFixed(1)+' MWh'],['Cấp vận hành',`${R.nW} nước + ${R.nA} gió`,'giờ '+fmt(S.clk)+' · dãn nở '+S.lvl.toFixed(0)+'%']];
+ $('k').innerHTML=K.map(a=>`<div class=c><span>${a[0]}</span><b>${a[1]}</b><span>${a[2]}</span></div>`).join('');
+ const A=[];if(S.Q>R.cap*1.0001)A.push('⚠ Thiếu công suất – nước cấp vượt 7 °C');if(ALL.some(u=>u.fault))A.push('⚠ Có thiết bị sự cố – đã chuyển dự phòng');
+ if(pW.filter(u=>u.on).length<R.nW||pC.filter(u=>u.on).length<R.nW||(R.nA&&!pA.some(u=>u.on)))A.push('⚠ Thiếu bơm vận hành');if(ALL.some(u=>u.on&&u.fok===false))A.push('⚠ Chờ/thiếu lưu lượng min – khoá tải: '+ALL.filter(u=>u.on&&u.fok===false).map(u=>u.id).join(', '));if(S.bvT>=100)A.push('⚠ Bypass mở hết, vẫn không đủ cân bằng lưu lượng');if(S.lvl<15)A.push('⚠ Mức bình dãn nở thấp – kiểm tra bơm bù MWP');if(S.T.cws>35)A.push('⚠ Nhiệt độ nước giải nhiệt cao');$('al').innerHTML=A.join('<br>');
+ INS.forEach(f=>f());pwr();$('qv').textContent=Math.round(S.Q);$('wv').textContent=S.twb;$('av').textContent=S.acc;
+ const row=u=>`<div class="r ${u.fault?'ft':u.on?'on':''}" data-i="${ALL.indexOf(u)}"><i class=d></i><span>${u.id}${u.g=='cA'?' (130kW)':u.g=='cW'?' (1800kW)':''}</span><span>${u.fault?'SỰ CỐ':u.on?'CHẠY':'dự phòng'}</span><span>${u.hrs.toFixed(1)}h</span><span>${u.on?(u.v*100).toFixed(0)+'% '+(u.g[0]=='c'?kwR(u).toFixed(0)+'kWr · '+kwU(u).toFixed(0)+'kWe':kwU(u).toFixed(0)+'kW'):'–'}</span></div>`;
+ $('t').innerHTML=ALL.map(row).join('');$('log').innerHTML=S.L.join('<br>');
+ ALL.forEach(u=>u.lb.set(u.id,u.on?(u.v*100).toFixed(0)+'% · '+(u.g[0]=='c'?kwR(u).toFixed(0)+'kW lạnh':kwU(u).toFixed(0)+'kW'):u.fault?'SỰ CỐ':'dự phòng',u.on&&u.g[0]=='c'?'FM '+flw(u)+' l/s · '+kwU(u).toFixed(0)+'kWe'+(u.fok===false?' ⚠':''):u.on&&u.g=='tw'?'CWS '+S.T.cws.toFixed(1)+'°C':''));
+ ldl.set('TOÀ NHÀ – PAU/FCU',S.T.sup.toFixed(1)+'→'+S.T.ret.toFixed(1)+'°C · '+S.fl.toFixed(0)+' l/s');btu.set('BTU METER',Math.round(S.Q)+' kW',S.fl.toFixed(1)+' l/s · ΔT '+(S.T.ret-S.T.sup).toFixed(1)+' K')}
+$('t').addEventListener('click',e=>{const r=e.target.closest('.r');if(r)flt(ALL[+r.dataset.i])});
+$('auto').onchange=e=>S.auto=e.target.checked;
+$('q').oninput=e=>{S.auto=false;$('auto').checked=false;S.Q=+e.target.value};$('w').oninput=e=>S.twb=+e.target.value;$('a').oninput=e=>S.acc=+e.target.value;
+$('rot').onchange=e=>S.rot=+e.target.value||8;$('fW').onchange=e=>S.fW=+e.target.value;$('fA').onchange=e=>S.fA=+e.target.value;
+control();log('Khởi động hệ thống');
+(function loop(n){const dt=Math.min(.1,(n-last)/1000);last=n;step(dt);rd.render(sc,camr);requestAnimationFrame(loop)})(performance.now());
+</script></body></html>
